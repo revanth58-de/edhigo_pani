@@ -108,7 +108,7 @@ const FarmerHomeScreen = ({ navigation }) => {
       name: 'Tractor Rentals',
       type: 'Tractor',
       price: '₹800/hr',
-      image: 'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?q=80&w=800&auto=format&fit=crop',
+      image: require('../../../assets/work_types/land_prep.jpg'),
       owner: 'Ramesh Kumar',
     },
     {
@@ -116,7 +116,7 @@ const FarmerHomeScreen = ({ navigation }) => {
       name: 'Combine Harvester',
       type: 'Harvester',
       price: '₹1,800/hr',
-      image: 'https://images.unsplash.com/photo-1632723893457-47e3abc47526?q=80&w=800&auto=format&fit=crop',
+      image: require('../../../assets/work_types/harvester.jpg'),
       owner: 'Suresh Singh',
     },
     {
@@ -124,7 +124,7 @@ const FarmerHomeScreen = ({ navigation }) => {
       name: 'Pesticide Drone',
       type: 'Sprayer',
       price: '₹1,200/hr',
-      image: 'https://images.unsplash.com/photo-1713952160156-bb59cac789a9?q=80&w=800&auto=format&fit=crop',
+      image: require('../../../assets/work_types/drone.jpg'),
       owner: 'Venkatesh Rao',
     },
     {
@@ -132,7 +132,7 @@ const FarmerHomeScreen = ({ navigation }) => {
       name: 'Power Rotavator',
       type: 'Plough',
       price: '₹600/hr',
-      image: 'https://images.unsplash.com/photo-1700158122231-4845030b502a?q=80&w=800&auto=format&fit=crop',
+      image: require('../../../assets/work_types/heavy_machinery.jpg'),
       owner: 'Anil Reddy',
     },
   ]);
@@ -147,15 +147,15 @@ const FarmerHomeScreen = ({ navigation }) => {
       [
         {
           text: 'Tractor (₹800/hr)',
-          onPress: () => appendMachinery('Tractor', 'Tractor', '₹800/hr', 'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?q=80&w=800&auto=format&fit=crop'),
+          onPress: () => appendMachinery('Tractor', 'Tractor', '₹800/hr', require('../../../assets/work_types/land_prep.jpg')),
         },
         {
           text: 'Pesticide Drone (₹1,200/hr)',
-          onPress: () => appendMachinery('Pesticide Drone', 'Sprayer', '₹1,200/hr', 'https://images.unsplash.com/photo-1713952160156-bb59cac789a9?q=80&w=800&auto=format&fit=crop'),
+          onPress: () => appendMachinery('Pesticide Drone', 'Sprayer', '₹1,200/hr', require('../../../assets/work_types/drone.jpg')),
         },
         {
           text: 'Rotavator (₹600/hr)',
-          onPress: () => appendMachinery('Rotavator', 'Plough', '₹600/hr', 'https://images.unsplash.com/photo-1700158122231-4845030b502a?q=80&w=800&auto=format&fit=crop'),
+          onPress: () => appendMachinery('Rotavator', 'Plough', '₹600/hr', require('../../../assets/work_types/heavy_machinery.jpg')),
         },
         { text: 'Cancel', style: 'cancel' }
       ]
@@ -299,7 +299,7 @@ const FarmerHomeScreen = ({ navigation }) => {
         {
           id: 'pulses',
           name: t('crops.pulses') || 'Pulses',
-          image: 'https://images.unsplash.com/photo-1547058886-f390097f482d?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/crops/pulses.jpg'),
           gradient: ['#F59E0B', '#B45309'],
           icon: 'grain',
         },
@@ -398,7 +398,7 @@ const FarmerHomeScreen = ({ navigation }) => {
         {
           id: 'lemon',
           name: t('crops.lemon') || 'Lemon',
-          image: 'https://images.unsplash.com/photo-1590502593747-42a996133562?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/crops/lemon.jpg'),
           gradient: ['#FDE047', '#EAB308'],
           icon: 'brightness-5',
         },
@@ -452,7 +452,7 @@ const FarmerHomeScreen = ({ navigation }) => {
         {
           id: 'sunflower',
           name: t('crops.sunflower') || 'Sunflower',
-          image: 'https://images.unsplash.com/photo-1597848212624-a19eb35e2651?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/crops/sunflower.jpg'),
           gradient: ['#FDE047', '#CA8A04'],
           icon: 'wb-sunny',
         },
@@ -478,14 +478,14 @@ const FarmerHomeScreen = ({ navigation }) => {
         {
           id: 'const_concrete',
           name: t('crops.const_concrete') || 'కాంక్రీట్ & సెంటరింగ్ (Concrete & Slabs)',
-          image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_concrete.jpg'),
           gradient: ['#475569', '#334155'],
           icon: 'layers',
         },
         {
           id: 'const_barbending',
           name: t('crops.const_barbending') || 'రాడ్ బెండింగ్ & స్టీల్ ఫిక్సింగ్ (Steel Barbending)',
-          image: 'https://images.unsplash.com/photo-1581094794329-c8112a89af12?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_barbending.jpg'),
           gradient: ['#0D9488', '#115E59'],
           icon: 'construction',
         },
@@ -499,42 +499,42 @@ const FarmerHomeScreen = ({ navigation }) => {
         {
           id: 'const_electrical',
           name: t('crops.const_electrical') || 'ఎలక్ట్రీషియన్లు (Electricians & Wiring)',
-          image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_electrical.jpg'),
           gradient: ['#EAB308', '#CA8A04'],
           icon: 'electrical-services',
         },
         {
           id: 'const_plumbing',
           name: t('crops.const_plumbing') || 'ప్లంబర్లు (Plumbers & Piping)',
-          image: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_plumbing.jpg'),
           gradient: ['#0284C7', '#0369A1'],
           icon: 'plumbing',
         },
         {
           id: 'const_painting',
           name: t('crops.const_painting') || 'పెయింటర్లు (Painters & Putty Work)',
-          image: 'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_painting.jpg'),
           gradient: ['#8B5CF6', '#6D28D9'],
           icon: 'format-paint',
         },
         {
           id: 'const_welding',
           name: t('crops.const_welding') || 'వెల్డర్లు (Welders & Fabrication)',
-          image: 'https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_welding.jpg'),
           gradient: ['#DC2626', '#991B1B'],
           icon: 'hardware',
         },
         {
           id: 'const_tiles_marble',
           name: t('crops.const_tiles_marble') || 'టైల్స్ & మార్బుల్ (Tiles & Granite Work)',
-          image: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_tiles.jpg'),
           gradient: ['#4F46E5', '#3730A3'],
           icon: 'dashboard-customize',
         },
         {
           id: 'const_helper',
           name: t('crops.const_helper') || 'భవన నిర్మాణ కూలీలు (Construction Helpers)',
-          image: 'https://images.unsplash.com/photo-1541888946425-d0fbb18086f6?q=80&w=800&auto=format&fit=crop',
+          image: require('../../../assets/work_types/const_scaffolding.jpg'),
           gradient: ['#D97706', '#92400E'],
           icon: 'engineering',
         },

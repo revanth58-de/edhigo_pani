@@ -3,50 +3,93 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DINASARI — Admin Login</title>
+  <title>DINASARI — Admin Command Center</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 
 <div class="login-page">
-  <div class="login-card">
-    <div class="login-logo">
-      <div class="login-logo-icon">🌿</div>
+  <div class="login-shell">
+    <div class="login-brand-panel">
       <div>
-        <div class="login-logo-text">DINASARI</div>
-        <div class="login-logo-sub">Admin Dashboard</div>
+        <div class="login-logo" style="margin-bottom:18px">
+          <div class="login-logo-icon">🌿</div>
+          <div>
+            <div class="login-logo-text">DINASARI</div>
+            <div class="login-logo-sub">Operations Command Center</div>
+          </div>
+        </div>
+        <h2 style="font-size:22px;font-weight:800;line-height:1.25;margin-bottom:10px">Agricultural Workforce &amp; Machinery Operations</h2>
+        <p style="font-size:13.5px;color:var(--text-muted);line-height:1.6">
+          Monitor live jobs, GPS attendance, worker payouts, equipment rentals, and platform policies in real time.
+        </p>
+      </div>
+
+      <div class="login-feature-list">
+        <div class="login-feature-item">
+          <div class="login-feature-icon">🛡️</div>
+          <div>
+            <div style="font-size:13px;font-weight:700;color:#fff">Super Admin</div>
+            <div style="font-size:12px;color:var(--text-muted)">Full access across users, jobs, machinery, payouts, broadcasts &amp; settings.</div>
+          </div>
+        </div>
+        <div class="login-feature-item">
+          <div class="login-feature-icon">💳</div>
+          <div>
+            <div style="font-size:13px;font-weight:700;color:#fff">Finance Admin</div>
+            <div style="font-size:12px;color:var(--text-muted)">Transaction ledger, manual UTR settlements, audit logs &amp; commission settings.</div>
+          </div>
+        </div>
+        <div class="login-feature-item">
+          <div class="login-feature-icon">🎧</div>
+          <div>
+            <div style="font-size:13px;font-weight:700;color:#fff">Support Admin</div>
+            <div style="font-size:12px;color:var(--text-muted)">User verification, disputes resolution, attendance, ratings &amp; broadcasts.</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="font-size:11.5px;color:var(--text-dim)">
+        Session JWT expires automatically every 2 hours · Protected by RBAC
       </div>
     </div>
 
-    <h1 class="login-title">Welcome back</h1>
-    <p class="login-subtitle">Sign in to manage the platform</p>
+    <div class="login-card">
+      <div class="server-health-pill" id="serverHealthPill">⏳ Checking backend status...</div>
 
-    <div class="login-error" id="loginError">Invalid credentials or server unreachable.</div>
+      <h1 class="login-title">Welcome back</h1>
+      <p class="login-subtitle">Authenticate with your admin secret to open the portal</p>
 
-    <form id="loginForm">
-      <div class="form-group">
-        <label class="form-label" for="backendUrl">Backend URL</label>
-        <input class="form-input" type="url" id="backendUrl" placeholder="http://10.123.19.85:5000" required />
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="adminSecret">Admin Secret Key</label>
-        <input class="form-input" type="password" id="adminSecret" placeholder="Enter your admin secret" required />
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="adminRole">Operational Role</label>
-        <select class="form-input" id="adminRole">
-          <option value="super_admin">🛡️ Super Admin (Full Access)</option>
-          <option value="finance_admin">💳 Finance Admin (Payouts & Ledger)</option>
-          <option value="support_admin">🎧 Support Admin (Users & Disputes)</option>
-        </select>
-      </div>
-      <button class="btn btn-primary btn-full" type="submit" id="loginBtn">
-        <span id="loginBtnText">Sign In</span>
-        <span class="spinner" id="loginSpinner" style="display:none"></span>
-      </button>
-    </form>
+      <div class="login-error" id="loginError">Invalid credentials or server unreachable.</div>
+
+      <form id="loginForm">
+        <div class="form-group">
+          <label class="form-label" for="backendUrl">Backend Server URL</label>
+          <input class="form-input mono" type="url" id="backendUrl" placeholder="http://localhost:5000" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="adminSecret">Admin Secret Key</label>
+          <div class="input-with-action">
+            <input class="form-input mono" type="password" id="adminSecret" placeholder="Enter your admin secret" required />
+            <button type="button" class="input-eye-btn" id="toggleSecretBtn" title="Show/Hide Secret">👁</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="adminRole">Operational Role</label>
+          <select class="form-input" id="adminRole">
+            <option value="super_admin">🛡️ Super Admin (Full Access)</option>
+            <option value="finance_admin">💳 Finance Admin (Payouts &amp; Ledger)</option>
+            <option value="support_admin">🎧 Support Admin (Users &amp; Disputes)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary btn-full" type="submit" id="loginBtn">
+          <span id="loginBtnText">Sign In to Command Center</span>
+          <span class="spinner" id="loginSpinner" style="display:none;width:16px;height:16px;border-width:2px"></span>
+        </button>
+      </form>
+    </div>
   </div>
 </div>
 
@@ -55,23 +98,52 @@
 
   if (isLoggedIn()) window.location.href = 'dashboard.html';
 
-  // A2 FIX: Show "Session expired" banner when redirected by the 401 handler
   const reason = new URLSearchParams(window.location.search).get('reason');
   if (reason === 'expired') {
     const errEl = document.getElementById('loginError');
     errEl.textContent = '⏱ Your session expired. Please sign in again.';
     errEl.style.display = 'block';
-    errEl.style.background = 'rgba(251,191,36,0.15)';
+    errEl.style.background = 'rgba(245,158,11,0.14)';
     errEl.style.borderColor = '#F59E0B';
-    errEl.style.color = '#92400E';
+    errEl.style.color = '#FDE68A';
   }
 
-  const savedUrl = localStorage.getItem('admin_last_url') || 'http://localhost:5000';
-  document.getElementById('backendUrl').value = savedUrl;
+  const urlInput = document.getElementById('backendUrl');
+  const savedUrl = localStorage.getItem('admin_last_url') || window.location.origin || 'http://localhost:5000';
+  urlInput.value = savedUrl.startsWith('http') ? savedUrl : 'http://localhost:5000';
+
+  const healthPill = document.getElementById('serverHealthPill');
+  async function checkServerHealth() {
+    const base = urlInput.value.trim().replace(/\/$/, '');
+    if (!base) return;
+    healthPill.className = 'server-health-pill';
+    healthPill.textContent = '⏳ Checking server...';
+    try {
+      const res = await fetch(`${base}/health`);
+      if (res.ok) {
+        const data = await res.json();
+        healthPill.className = 'server-health-pill online';
+        healthPill.textContent = `🟢 Server Online • DB ${data.database || 'connected'}`;
+      } else {
+        healthPill.className = 'server-health-pill offline';
+        healthPill.textContent = `🔴 Server returned HTTP ${res.status}`;
+      }
+    } catch {
+      healthPill.className = 'server-health-pill offline';
+      healthPill.textContent = '🔴 Server unreachable at URL';
+    }
+  }
+  checkServerHealth();
+  urlInput.addEventListener('change', checkServerHealth);
+
+  document.getElementById('toggleSecretBtn').addEventListener('click', () => {
+    const inp = document.getElementById('adminSecret');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+  });
 
   document.getElementById('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const url    = document.getElementById('backendUrl').value.trim().replace(/\/$/, '');
+    const url    = urlInput.value.trim().replace(/\/$/, '');
     const secret = document.getElementById('adminSecret').value.trim();
     const role   = document.getElementById('adminRole').value;
     const errEl  = document.getElementById('loginError');
@@ -80,11 +152,9 @@
 
     errEl.style.display = 'none';
     spinner.style.display = 'inline-block';
-    btnText.textContent = 'Signing in...';
+    btnText.textContent = 'Authenticating...';
 
     try {
-      // FIX #1: Call the JWT login endpoint instead of embedding the raw secret.
-      // On success, saveSession stores the JWT token and operational role.
       const result = await loginWithSecret(secret, url, role);
 
       if (!result.ok) {
@@ -101,7 +171,7 @@
       errEl.style.display = 'block';
     } finally {
       spinner.style.display = 'none';
-      btnText.textContent = 'Sign In';
+      btnText.textContent = 'Sign In to Command Center';
     }
   });
 </script>

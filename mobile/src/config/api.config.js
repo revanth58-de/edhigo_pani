@@ -14,7 +14,7 @@ import Constants from 'expo-constants';
 
 // ── Cloud backend ────────────────────────────────────────────────────────────
 // Default target: live Render cloud backend
-const DEFAULT_CLOUD_BACKEND = 'https://edhigo-pani.onrender.com';
+const DEFAULT_CLOUD_BACKEND = 'https://www.dinasari.co.in';
 const PRODUCTION_API_URL = (process.env.EXPO_PUBLIC_API_URL || DEFAULT_CLOUD_BACKEND).replace(/\/$/, '');
 
 // Only use local IP if EXPO_PUBLIC_USE_LOCAL_BACKEND=true is explicitly set

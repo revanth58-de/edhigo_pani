@@ -21,6 +21,31 @@ const LOCALE_MAP = {
 };
 
 class AlertSoundService {
+  _recentAlerts = new Map();
+  _lastPriorityAlertAt = 0;
+
+  _getLanguage() {
+    const state = useAuthStore.getState();
+    return state.language || state.user?.language || 'te';
+  }
+
+  _isDuplicate(key, windowMs = 4000) {
+    if (!key) return false;
+    const now = Date.now();
+    const prev = this._recentAlerts.get(key);
+    if (prev && now - prev < windowMs) {
+      return true;
+    }
+    this._recentAlerts.set(key, now);
+    // Keep map bounded
+    if (this._recentAlerts.size > 50) {
+      for (const [k, ts] of this._recentAlerts.entries()) {
+        if (now - ts > 15000) this._recentAlerts.delete(k);
+      }
+    }
+    return false;
+  }
+
   /**
    * Helper to play a custom sound file with expo-av and web fallback
    */
@@ -51,8 +76,11 @@ class AlertSoundService {
     // Web fallback if browser environment
     try {
       if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
-        const audioUrl = typeof assetSource === 'string' ? assetSource : (assetSource?.uri || assetSource);
-        if (audioUrl) {
+        const audioUrl =
+          typeof assetSource === 'string'
+            ? assetSource
+            : (assetSource?.uri || assetSource?.default || assetSource);
+        if (typeof audioUrl === 'string' && audioUrl.length > 0) {
           const webAudio = new window.Audio(audioUrl);
           webAudio.play().catch(() => {});
         }
@@ -66,7 +94,11 @@ class AlertSoundService {
    * 🌾 Job Posted / New Job Offer Notification Sound
    * Plays custom resonant farm bell chime + voice announcement in selected language
    */
-  async playJobOfferAlert(workType = 'పని / Work', pay = '') {
+  async playJobOfferAlert(workType = 'పని / Work', pay = '', jobId = null) {
+    if (jobId && this._isDuplicate(`offer:${jobId}`, 4000)) return;
+    this._lastPriorityAlertAt = Date.now();
+    if (jobId) this._recentAlerts.set(`job-any:${jobId}`, this._lastPriorityAlertAt);
+
     // 1. Play custom audio chime
     await this._playSound(SOUND_JOB_POSTED);
 
@@ -79,7 +111,7 @@ class AlertSoundService {
 
     // 3. Clear voice announcement in user's language (Telugu / Hindi / English)
     try {
-      const language = useAuthStore.getState().user?.language || 'te';
+      const language = this._getLanguage();
       const text = language === 'te' 
         ? `కొత్త పని పోస్ట్ అయింది! ${workType} పని అందుబాటులో ఉంది.`
         : language === 'hi'
@@ -98,15 +130,19 @@ class AlertSoundService {
   }
 
   // Alias for semantic clarity
-  async playJobPostedAlert(workType = 'పని / Work', pay = '') {
-    return this.playJobOfferAlert(workType, pay);
+  async playJobPostedAlert(workType = 'పని / Work', pay = '', jobId = null) {
+    return this.playJobOfferAlert(workType, pay, jobId);
   }
 
   /**
    * 🎉 Job Accepted Notification Sound
    * Plays celebratory ascending harvest chime + voice announcement
    */
-  async playJobAcceptedAlert({ workerName = 'వర్కర్ / Worker', workType = '', isGroup = false, groupName = '' } = {}) {
+  async playJobAcceptedAlert({ workerName = 'వర్కర్ / Worker', workType = '', isGroup = false, groupName = '', jobId = null } = {}) {
+    if (jobId && this._isDuplicate(`accepted:${jobId}`, 4000)) return;
+    this._lastPriorityAlertAt = Date.now();
+    if (jobId) this._recentAlerts.set(`job-any:${jobId}`, this._lastPriorityAlertAt);
+
     // 1. Play custom celebratory ascending arpeggio sound
     await this._playSound(SOUND_JOB_ACCEPTED);
 
@@ -119,7 +155,7 @@ class AlertSoundService {
 
     // 3. Spoken announcement tailored for farmers / leaders
     try {
-      const language = useAuthStore.getState().user?.language || 'te';
+      const language = this._getLanguage();
       const displayName = isGroup ? (groupName || 'బృందం / Group') : workerName;
       
       const text = language === 'te'
@@ -147,7 +183,7 @@ class AlertSoundService {
     } catch (e) {}
 
     try {
-      const language = useAuthStore.getState().user?.language || 'te';
+      const language = this._getLanguage();
       const text = action === 'in'
         ? (language === 'te' ? 'హాజరు నమోదయింది. పని ప్రారంభించండి!' : language === 'hi' ? 'उपस्थिति दर्ज की गई. काम शुरू करें!' : 'Attendance confirmed. Work started!')
         : (language === 'te' ? 'పని పూర్తయింది. ధన్యవాదాలు!' : language === 'hi' ? 'काम पूरा हुआ. धन्यवाद!' : 'Work completed. Thank you!');
@@ -169,7 +205,7 @@ class AlertSoundService {
     } catch (e) {}
 
     try {
-      const language = useAuthStore.getState().user?.language || 'te';
+      const language = this._getLanguage();
       const text = language === 'te'
         ? `${workerName} మీ పొలానికి చేరుకున్నారు!`
         : language === 'hi'
@@ -194,7 +230,7 @@ class AlertSoundService {
 
     if (message) {
       try {
-        const language = useAuthStore.getState().user?.language || 'te';
+        const language = this._getLanguage();
         Speech.stop();
         Speech.speak(message, {
           language: LOCALE_MAP[language] || 'en-IN',
@@ -205,7 +241,21 @@ class AlertSoundService {
     }
   }
 
-  async playNotificationAlert(title, body) {
+  async playNotificationAlert(title, body, meta = null) {
+    // Avoid cutting off a specialized job-offer / job-accepted voice alert that just started
+    const now = Date.now();
+    if (now - this._lastPriorityAlertAt < 5000) {
+      return;
+    }
+    const jobId = meta?.jobId || null;
+    if (jobId && this._isDuplicate(`job-any:${jobId}`, 5000)) {
+      return;
+    }
+    const dedupKey = `notif:${title || ''}:${body || ''}`;
+    if (this._isDuplicate(dedupKey, 3000)) {
+      return;
+    }
+
     try {
       if (Platform.OS !== 'web') {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -215,7 +265,7 @@ class AlertSoundService {
     const textToSpeak = body || title;
     if (textToSpeak) {
       try {
-        const language = useAuthStore.getState().user?.language || 'te';
+        const language = this._getLanguage();
         Speech.stop();
         Speech.speak(textToSpeak, {
           language: LOCALE_MAP[language] || 'en-IN',

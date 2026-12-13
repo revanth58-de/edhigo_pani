@@ -1,571 +1,622 @@
-import { api } from '../api.js';
+import { api, escapeHtml } from '../api.js';
 
-let allPayments = [];
-let allSettlements = [];
-let activeTab = 'transactions'; // 'transactions' or 'settlements'
-let payPage = 1;
-let settlePage = 1;
-const PER_PAGE = 8;
-let paySortField = 'createdAt';
-let paySortOrder = 'desc';
-let settleSortField = 'createdAt';
-let settleSortOrder = 'desc';
+let currentTab = 'transactions';
+let currentPage = 1;
+const PAGE_LIMIT = 50;
+let sortField = 'createdAt';
+let sortOrder = 'desc';
+let currentFilters = { status: '', search: '', method: '' };
+let activeSettleTarget = null;
+let lastLoadedRows = [];
 
-export async function loadPayments() {
-  const el = document.getElementById('page-payments');
-  el.innerHTML = `
-    <div class="section-header">
-      <div>
-        <div class="section-title">Payments &amp; <span style="color:var(--primary)">Financials</span></div>
-        <div class="section-sub">Monitor platform-wide transaction health, track platform commission, and manage worker manual payouts.</div>
+function formatCurrency(val) {
+  return '₹' + Number(val || 0).toLocaleString('en-IN');
+}
+
+function getStatusBadge(status) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'paid' || s === 'settled' || s === 'completed') return '<span class="badge badge-green">Paid</span>';
+  if (s === 'pending' || s === 'unpaid') return '<span class="badge badge-amber">Pending</span>';
+  if (s === 'failed' || s === 'refunded') return `<span class="badge badge-red">${escapeHtml(s.toUpperCase())}</span>`;
+  return `<span class="badge badge-gray">${escapeHtml(s || 'unknown')}</span>`;
+}
+
+function getMethodBadge(method) {
+  const m = String(method || 'UPI').toUpperCase();
+  if (m.includes('UPI')) return '<span class="badge badge-blue">📱 UPI</span>';
+  if (m.includes('CASH')) return '<span class="badge badge-amber">💵 Cash</span>';
+  if (m.includes('CARD') || m.includes('RAZORPAY')) return '<span class="badge badge-purple">💳 Razorpay</span>';
+  return `<span class="badge badge-gray">${escapeHtml(m)}</span>`;
+}
+
+export async function loadPayments(container) {
+  if (!container) container = document.getElementById('page-payments');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
+      <div class="pill-tabs" role="tablist" style="margin-bottom:0;">
+        <button id="tabTransactionsBtn" class="pill-tab ${currentTab === 'transactions' ? 'active' : ''}" type="button">💳 All Transactions</button>
+        <button id="tabSettlementsBtn" class="pill-tab ${currentTab === 'settlements' ? 'active' : ''}" type="button">
+          🏦 Worker Settlements
+          <span id="pendingSettlePill" class="badge badge-amber" style="margin-left:6px;display:none;">0</span>
+        </button>
       </div>
-      <div class="section-controls">
-        <button class="btn btn-outline btn-sm" id="exportCsvBtn">⬇ Export CSV</button>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="exportCsvBtn" class="btn btn-sm btn-secondary" type="button">📥 Export CSV</button>
       </div>
     </div>
 
-    <div class="stats-grid" id="payKpis" style="margin-bottom:20px">
-      <div class="table-loading"><div class="spinner"></div></div>
+    <div id="payKpis" class="kpi-strip" style="margin-bottom:18px;">
+      <div class="stat-card"><div class="stat-label">Loading Metrics...</div><div class="stat-value">—</div></div>
     </div>
 
-    <!-- Premium Tab Control -->
-    <div class="tab-container" style="display:flex;gap:12px;margin-bottom:20px;border-bottom:1px solid #E5E7EB;padding-bottom:10px">
-      <button class="tab-btn active" id="tabTransactionsBtn" style="background:none;border:none;padding:8px 16px;font-weight:700;font-size:14px;color:var(--primary);cursor:pointer;border-bottom:3px solid var(--primary)">Transaction Logs</button>
-      <button class="tab-btn" id="tabSettlementsBtn" style="background:none;border:none;padding:8px 16px;font-weight:700;font-size:14px;color:var(--text-muted);cursor:pointer">Pending Settlements</button>
-    </div>
-
-    <!-- Table Container -->
-    <div class="table-wrap" id="paymentsContainer">
-      <div class="card-header" style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center">
-        <div class="card-title" id="tableHeaderTitle">Recent Transactions</div>
-        <select class="filter-select" id="payStatusFilter">
-          <option value="">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="completed">Completed</option>
-          <option value="failed">Failed</option>
-        </select>
+    <div id="payMethodBreakdown" class="card" style="margin-bottom:18px;padding:16px 20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <span style="font-size:13px;font-weight:700;color:var(--text);">Payment Channel Mix (Current View)</span>
+        <span id="payMethodLegend" style="font-size:12px;color:var(--text-muted);">Loading...</span>
       </div>
-      <div class="table-scroll">
+      <div id="payMethodBar" class="dist-bar"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header" style="flex-wrap:wrap;gap:12px;">
+        <div>
+          <h3 id="payTableTitle" style="margin:0;">Transaction Ledger</h3>
+          <span id="payTableSubtitle" style="font-size:12px;color:var(--text-muted);">Real-time platform payments and commission ledger</span>
+        </div>
+        <div class="filters-bar" style="margin:0;">
+          <input id="paySearch" class="search-input" type="search" placeholder="Search payer, job, UTR, ID..." value="${escapeHtml(currentFilters.search)}" style="min-width:220px;" />
+          <select id="payStatusFilter" class="filter-select">
+            <option value="">All Statuses</option>
+            <option value="completed">Completed</option>
+            <option value="paid">Paid</option>
+            <option value="pending">Pending</option>
+            <option value="settled">Settled</option>
+            <option value="failed">Failed</option>
+          </select>
+          <select id="payMethodFilter" class="filter-select">
+            <option value="">All Methods</option>
+            <option value="UPI">UPI</option>
+            <option value="CASH">Cash</option>
+            <option value="RAZORPAY">Razorpay / Card</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="payActiveFilters" class="active-filters" style="padding:10px 20px 0;"></div>
+
+      <div class="table-wrap">
         <table id="financialTable">
           <thead><tr id="tableHeaders"></tr></thead>
-          <tbody id="financialBody"><tr><td colspan="8" class="table-loading"><div class="spinner"></div></td></tr></tbody>
+          <tbody id="financialBody">
+            <tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted);">Loading financial records...</td></tr>
+          </tbody>
         </table>
       </div>
-      <div class="pagination" id="payPagination" style="display:none"></div>
-    </div>`;
+      <div id="payPagination" class="pagination-bar" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;"></div>
+    </div>
+  `;
 
-  // Attach Listeners
-  el.querySelector('#tabTransactionsBtn').addEventListener('click', () => switchTab('transactions'));
-  el.querySelector('#tabSettlementsBtn').addEventListener('click', () => switchTab('settlements'));
-  el.querySelector('#payStatusFilter').addEventListener('change', () => { 
-    if (activeTab === 'transactions') {
-      payPage = 1;
-    } else {
-      settlePage = 1;
-    }
-    renderActiveTab(); 
-  });
-  el.querySelector('#exportCsvBtn').addEventListener('click', exportCsv);
-
-  await loadData();
+  bindPaymentEvents();
+  await refreshFinancialView();
 }
 
-async function loadData() {
-  try {
-    const [payData, settleData, statsData] = await Promise.all([
-      api.getPayments(),
-      api.getSettlements(),
-      api.getStats()
-    ]);
+function bindPaymentEvents() {
+  const tabTx = document.getElementById('tabTransactionsBtn');
+  const tabSettle = document.getElementById('tabSettlementsBtn');
+  const searchEl = document.getElementById('paySearch');
+  const statusEl = document.getElementById('payStatusFilter');
+  const methodEl = document.getElementById('payMethodFilter');
+  const exportBtn = document.getElementById('exportCsvBtn');
 
-    allPayments = payData.payments || [];
-    allSettlements = settleData.settlements || [];
-    const statsPay = statsData.payments || { total: 0, revenue: 0, pending: 0 };
-
-    // Calculate Platform KPIs
-    const done = statsPay.revenue;
-    const pending = statsPay.pending;
-    const count = statsPay.total;
-    
-    // Internal manual payout status KPI logic — shifted to backend statistics endpoint
-    const totalCom = statsPay.commission || 0;
-    const pendingSettleVal = statsPay.pendingSettlements || 0;
-
-    document.getElementById('payKpis').innerHTML = `
-      ${kpi('₹' + done.toLocaleString('en-IN'), 'Total Gross Revenue', 'Farmer deposits completed', true)}
-      ${kpi('₹' + totalCom.toLocaleString('en-IN'), 'Dinasari 5% Commission', 'Net platform earnings', true)}
-      ${kpi('₹' + pendingSettleVal.toLocaleString('en-IN'), 'Pending Manual Payouts', allSettlements.filter(s => s.status==='pending').length + ' settlements', null)}
-      ${kpi(count.toLocaleString(), 'Farmer Payments Count', 'Total ledger entries', null)}`;
-
-    renderActiveTab();
-  } catch(e) {
-    document.getElementById('financialBody').innerHTML = `<tr><td colspan="8" class="table-empty">❌ ${e.message}</td></tr>`;
+  if (tabTx) {
+    tabTx.onclick = () => {
+      currentTab = 'transactions';
+      currentPage = 1;
+      tabTx.classList.add('active');
+      tabSettle?.classList.remove('active');
+      refreshFinancialView();
+    };
   }
-}
 
-function kpi(val, label, sub, up) {
-  const subHtml = up === true  ? `<div style="font-size:12px;color:var(--primary-dark);font-weight:700;margin-top:4px">✓ ${sub}</div>`
-                : sub ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${sub}</div>` : '';
-  return `<div class="stat-card"><div class="stat-value" style="font-size:22px">${val}</div><div class="stat-label">${label}</div>${subHtml}</div>`;
-}
-
-function switchTab(tab) {
-  activeTab = tab;
-  const transBtn = document.getElementById('tabTransactionsBtn');
-  const settleBtn = document.getElementById('tabSettlementsBtn');
-
-  if (tab === 'transactions') {
-    transBtn.style.color = 'var(--primary)';
-    transBtn.style.borderBottom = '3px solid var(--primary)';
-    settleBtn.style.color = 'var(--text-muted)';
-    settleBtn.style.borderBottom = 'none';
-    document.getElementById('tableHeaderTitle').textContent = 'Recent Transactions';
-    document.getElementById('payStatusFilter').style.display = 'block';
-  } else {
-    settleBtn.style.color = 'var(--primary)';
-    settleBtn.style.borderBottom = '3px solid var(--primary)';
-    transBtn.style.color = 'var(--text-muted)';
-    transBtn.style.borderBottom = 'none';
-    document.getElementById('tableHeaderTitle').textContent = 'Pending Worker Payouts';
-    document.getElementById('payStatusFilter').style.display = 'none';
-  }
-  renderActiveTab();
-}
-
-function renderActiveTab() {
-  if (activeTab === 'transactions') {
-    renderTransactions();
-  } else {
-    renderSettlements();
-  }
-}
-
-function renderTransactions() {
-  const headers = [
-    { label: 'Transaction ID', sort: 'id' },
-    { label: 'Booking ID' },
-    { label: 'Farmer → Worker' },
-    { label: 'Gross Paid', sort: 'amount' },
-    { label: '5% Fee' },
-    { label: '95% Worker Net' },
-    { label: 'Method' },
-    { label: 'Date', sort: 'createdAt' },
-    { label: 'Status', sort: 'status' },
-    { label: 'Action' }
-  ];
-  document.getElementById('tableHeaders').innerHTML = headers.map(h => {
-    if (h.sort) {
-      return `<th class="sort-header" data-sort="${h.sort}">${h.label} <span id="sort-${h.sort}-icon">↕</span></th>`;
-    }
-    return `<th>${h.label}</th>`;
-  }).join('');
-
-  // Re-attach event listeners to headers
-  document.querySelectorAll('#financialTable th.sort-header').forEach(header => {
-    header.addEventListener('click', () => {
-      const field = header.dataset.sort;
-      if (paySortField === field) {
-        paySortOrder = paySortOrder === 'asc' ? 'desc' : 'asc';
-      } else {
-        paySortField = field;
-        paySortOrder = 'asc';
+  if (tabSettle) {
+    tabSettle.onclick = () => {
+      currentTab = 'settlements';
+      currentPage = 1;
+      tabSettle.classList.add('active');
+      tabTx?.classList.remove('active');
+      if (statusEl) {
+        statusEl.value = '';
+        currentFilters.status = '';
       }
-      renderActiveTab();
-    });
-  });
-
-  const status = document.getElementById('payStatusFilter')?.value || '';
-  const filtered = allPayments.filter(p => !status || p.status === status);
-
-  const sorted = [...filtered].sort((a, b) => {
-    let valA = a[paySortField];
-    let valB = b[paySortField];
-    if (paySortField === 'createdAt') {
-      valA = new Date(valA || 0);
-      valB = new Date(valB || 0);
-    }
-    valA = valA || '';
-    valB = valB || '';
-    if (typeof valA === 'string') {
-      return paySortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-    } else {
-      return paySortOrder === 'asc' ? valA - valB : valB - valA;
-    }
-  });
-
-  // Update sort icons after DOM elements are drawn
-  setTimeout(() => {
-    document.querySelectorAll('#financialTable th.sort-header span').forEach(span => {
-      span.textContent = '↕';
-      span.style.color = 'var(--text-dim)';
-    });
-    const activeIcon = document.getElementById(`sort-${paySortField}-icon`);
-    if (activeIcon) {
-      activeIcon.textContent = paySortOrder === 'asc' ? '↑' : '↓';
-      activeIcon.style.color = 'var(--primary)';
-    }
-  }, 0);
-
-  const total = filtered.length;
-  const totalPages = Math.ceil(total / PER_PAGE);
-  if (payPage > totalPages) payPage = 1;
-  const slice = sorted.slice((payPage-1)*PER_PAGE, payPage*PER_PAGE);
-
-  const statusBadge = s => ({completed:'badge-green',pending:'badge-yellow',failed:'badge-red'}[s]||'badge-gray');
-  const methodIcon  = m => m==='upi' ? '🏦' : m==='cash' ? '💵' : '💳';
-
-  document.getElementById('financialBody').innerHTML = slice.map((p,i) => {
-    const txId = `#TRX-${p.id?.slice(-6)?.toUpperCase() || String(i+1).padStart(5,'0')}`;
-    const jobId = `JOB-${p.jobId?.slice(-4)?.toUpperCase()||'????'}`;
-    const com = p.commissionAmount || Math.round((p.amount * 0.05) * 100)/100;
-    const net = p.workerAmount || Math.round((p.amount - com) * 100)/100;
-    
-    return `<tr>
-      <td style="font-weight:700;color:var(--text)">${txId}</td>
-      <td style="color:var(--primary-dark);font-weight:600;${p.jobId ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${p.jobId ? `window._inspectJob('${p.jobId}')` : ''}">${jobId}</td>
-      <td>
-        <div style="font-size:13px;${p.farmer?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${p.farmer?.id ? `window._inspectUser('${p.farmer.id}')` : ''}">${p.farmer?.name||'—'}</div>
-        <div style="font-size:12px;color:var(--text-muted)">→ <span style="${p.worker?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${p.worker?.id ? `window._inspectUser('${p.worker.id}')` : ''}">${p.worker?.name||'—'}</span></div>
-      </td>
-      <td style="font-weight:700">₹${(p.amount||0).toLocaleString('en-IN')}</td>
-      <td style="color:var(--danger)">₹${com.toLocaleString('en-IN')}</td>
-      <td style="color:var(--primary-dark);font-weight:800">₹${net.toLocaleString('en-IN')}</td>
-      <td>${methodIcon(p.method)} ${p.method?.toUpperCase()||'—'}</td>
-      <td style="color:var(--text-muted);font-size:13px">${p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '—'}</td>
-      <td><span class="badge ${statusBadge(p.status)}">${p.status}</span></td>
-      <td>
-        ${p.status!=='completed'
-          ? `<button class="btn btn-success btn-xs" onclick="window._markAdminPay('${p.id}')">✓ Complete</button>`
-          : `<span style="color:var(--text-dim);font-size:12px">Processed</span>`}
-      </td>
-    </tr>`;
-  }).join('') || `<tr><td colspan="10" class="table-empty">No payments found.</td></tr>`;
-
-  renderPagination(total, payPage, 'pay');
-}
-
-function renderSettlements() {
-  const headers = [
-    { label: 'Settlement ID', sort: 'id' },
-    { label: 'Booking ID' },
-    { label: 'Worker Details' },
-    { label: 'Bank/UPI coordinate' },
-    { label: 'Platform Comm (5%)' },
-    { label: 'Worker Share (95%)', sort: 'amount' },
-    { label: 'Date', sort: 'createdAt' },
-    { label: 'Status', sort: 'status' },
-    { label: 'Action' }
-  ];
-  document.getElementById('tableHeaders').innerHTML = headers.map(h => {
-    if (h.sort) {
-      return `<th class="sort-header" data-sort="${h.sort}">${h.label} <span id="sort-${h.sort}-icon">↕</span></th>`;
-    }
-    return `<th>${h.label}</th>`;
-  }).join('');
-
-  // Re-attach event listeners to headers
-  document.querySelectorAll('#financialTable th.sort-header').forEach(header => {
-    header.addEventListener('click', () => {
-      const field = header.dataset.sort;
-      if (settleSortField === field) {
-        settleSortOrder = settleSortOrder === 'asc' ? 'desc' : 'asc';
-      } else {
-        settleSortField = field;
-        settleSortOrder = 'asc';
-      }
-      renderActiveTab();
-    });
-  });
-
-  const sorted = [...allSettlements].sort((a, b) => {
-    let valA = a[settleSortField];
-    let valB = b[settleSortField];
-    if (settleSortField === 'createdAt') {
-      valA = new Date(valA || 0);
-      valB = new Date(valB || 0);
-    }
-    valA = valA || '';
-    valB = valB || '';
-    if (typeof valA === 'string') {
-      return settleSortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-    } else {
-      return settleSortOrder === 'asc' ? valA - valB : valB - valA;
-    }
-  });
-
-  // Update sort icons after DOM elements are drawn
-  setTimeout(() => {
-    document.querySelectorAll('#financialTable th.sort-header span').forEach(span => {
-      span.textContent = '↕';
-      span.style.color = 'var(--text-dim)';
-    });
-    const activeIcon = document.getElementById(`sort-${settleSortField}-icon`);
-    if (activeIcon) {
-      activeIcon.textContent = settleSortOrder === 'asc' ? '↑' : '↓';
-      activeIcon.style.color = 'var(--primary)';
-    }
-  }, 0);
-
-  const total = allSettlements.length;
-  const totalPages = Math.ceil(total / PER_PAGE);
-  if (settlePage > totalPages) settlePage = 1;
-  const slice = sorted.slice((settlePage-1)*PER_PAGE, settlePage*PER_PAGE);
-
-  const statusBadge = s => ({settled:'badge-green',pending:'badge-yellow'}[s]||'badge-gray');
-
-  document.getElementById('financialBody').innerHTML = slice.map((s,i) => {
-    const settleId = `#SET-${s.id?.slice(-6)?.toUpperCase() || String(i+1).padStart(5,'0')}`;
-    const jobId = `JOB-${s.payment?.job?.id?.slice(-4)?.toUpperCase()||'????'}`;
-    const com = s.payment?.commissionAmount || Math.round(((s.amount / 0.95) * 0.05) * 100)/100;
-    
-    return `<tr>
-      <td style="font-weight:700;color:var(--text)">${settleId}</td>
-      <td style="color:var(--primary-dark);font-weight:600;${s.payment?.job?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${s.payment?.job?.id ? `window._inspectJob('${s.payment.job.id}')` : ''}">${jobId}</td>
-      <td>
-        <div style="font-size:13px;font-weight:700;${s.worker?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${s.worker?.id ? `window._inspectUser('${s.worker.id}')` : ''}">${s.worker?.name||'—'}</div>
-        <div style="font-size:12px;color:var(--text-muted)">Ph: ${s.worker?.phone||'—'}</div>
-      </td>
-      <td style="color:var(--primary-dark);font-weight:700">${s.worker?.upiId || `${s.worker?.phone}@upi`}</td>
-      <td style="color:var(--danger)">₹${com.toLocaleString('en-IN')}</td>
-      <td style="color:var(--primary-dark);font-weight:900;font-size:14px">₹${(s.amount||0).toLocaleString('en-IN')}</td>
-      <td style="color:var(--text-muted);font-size:13px">${s.createdAt ? new Date(s.createdAt).toLocaleDateString() : '—'}</td>
-      <td><span class="badge ${statusBadge(s.status)}">${s.status}</span></td>
-      <td>
-        ${s.status === 'pending'
-          ? `<button class="btn btn-success btn-xs" onclick="window._openSettleModal('${s.id}')">💸 Mark Settled</button>`
-          : `<button class="btn btn-outline btn-xs" onclick="window._viewVoucher('${s.id}')">📄 Voucher</button>`}
-      </td>
-    </tr>`;
-  }).join('') || `<tr><td colspan="9" class="table-empty">No pending payouts found.</td></tr>`;
-
-  renderPagination(total, settlePage, 'settle');
-}
-
-function renderPagination(total, currentPage, prefix) {
-  const pag = document.getElementById('payPagination');
-  const totalPages = Math.ceil(total / PER_PAGE);
-  if (total > 0) {
-    pag.style.display = 'flex';
-    const btns = [];
-    btns.push(`<button class="btn btn-outline btn-sm" onclick="window._financialPage('${prefix}', ${currentPage-1})" ${currentPage<=1?'disabled':''}>Previous</button>`);
-    if (totalPages > 1) {
-      for (let i=1; i<=Math.min(totalPages, 5); i++) {
-        btns.push(`<button class="page-btn ${i===currentPage?'active':''}" onclick="window._financialPage('${prefix}', ${i})">${i}</button>`);
-      }
-    }
-    btns.push(`<button class="btn btn-primary btn-sm" onclick="window._financialPage('${prefix}', ${currentPage+1})" ${currentPage>=totalPages?'disabled':''}>Next</button>`);
-    pag.innerHTML = `<div class="pagination-info">Showing ${sliceBounds(currentPage, total)} of ${total} entries</div><div class="pagination-btns">${btns.join('')}</div>`;
-  } else { 
-    pag.style.display = 'none'; 
-  }
-}
-
-function sliceBounds(curr, total) {
-  const start = (curr - 1) * PER_PAGE + 1;
-  const end = Math.min(curr * PER_PAGE, total);
-  return `${start}-${end}`;
-}
-
-window._financialPage = (prefix, p) => {
-  if (prefix === 'pay') {
-    payPage = p;
-  } else {
-    settlePage = p;
-  }
-  renderActiveTab();
-};
-
-window._markAdminPay = async (id) => {
-  try {
-    await api.updatePayment(id, { status: 'completed' });
-    const p = allPayments.find(p => p.id === id);
-    if (p) p.status = 'completed';
-    await loadData();
-    window.showToast('Payment marked as completed');
-  } catch(e) { 
-    window.showToast(e.message, 'error'); 
-  }
-};
-
-window._openSettleModal = (id) => {
-  const s = allSettlements.find(item => item.id === id);
-  if (!s) return;
-
-  const com = s.payment?.commissionAmount || Math.round(((s.amount / 0.95) * 0.05) * 100) / 100;
-  const gross = s.payment?.amount || Math.round((s.amount + com) * 100) / 100;
-
-  const detailsEl = document.getElementById('settleModalDetails');
-  if (detailsEl) {
-    detailsEl.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <div>
-          <div style="font-weight:800;font-size:15px;color:#fff">${s.worker?.name || 'Worker'}</div>
-          <div style="font-size:12px;color:var(--text-muted)">Ph: ${s.worker?.phone || '—'}</div>
-        </div>
-        <div style="text-align:right">
-          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase">Settlement ID</div>
-          <div style="font-weight:700;font-size:13px;color:var(--primary)">#SET-${s.id?.slice(-6)?.toUpperCase()}</div>
-        </div>
-      </div>
-      <div style="background:rgba(0,0,0,0.2);padding:10px 14px;border-radius:10px;margin-bottom:12px">
-        <div style="font-size:11px;color:var(--text-dim)">Beneficiary Coordinate</div>
-        <div style="font-size:13px;font-weight:700;color:var(--primary-dark)">${s.worker?.upiId || `${s.worker?.phone}@upi`}</div>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
-        <div style="background:rgba(255,255,255,0.03);padding:8px;border-radius:8px">
-          <div style="font-size:10px;color:var(--text-dim)">Gross Booking</div>
-          <div style="font-weight:700;font-size:13px">₹${gross.toLocaleString('en-IN')}</div>
-        </div>
-        <div style="background:rgba(255,255,255,0.03);padding:8px;border-radius:8px">
-          <div style="font-size:10px;color:var(--danger)">5% Platform Fee</div>
-          <div style="font-weight:700;font-size:13px;color:var(--danger)">-₹${com.toLocaleString('en-IN')}</div>
-        </div>
-        <div style="background:rgba(16,185,129,0.1);padding:8px;border-radius:8px">
-          <div style="font-size:10px;color:var(--accent)">95% Worker Net</div>
-          <div style="font-weight:900;font-size:14px;color:var(--accent)">₹${(s.amount || 0).toLocaleString('en-IN')}</div>
-        </div>
-      </div>
-    `;
+      refreshFinancialView();
+    };
   }
 
-  const utrInput = document.getElementById('settleUtrInput');
-  if (utrInput) utrInput.value = `UTR${Date.now().toString().slice(-8)}`;
-  const checkEl = document.getElementById('settleConfirmCheck');
-  if (checkEl) checkEl.checked = true;
+  let debounce = null;
+  if (searchEl) {
+    searchEl.oninput = (e) => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        currentFilters.search = e.target.value.trim();
+        currentPage = 1;
+        refreshFinancialView();
+      }, 280);
+    };
+  }
 
-  const modal = document.getElementById('settlePaymentModal');
-  if (modal) modal.classList.add('open');
+  if (statusEl) {
+    statusEl.value = currentFilters.status;
+    statusEl.onchange = (e) => {
+      currentFilters.status = e.target.value;
+      currentPage = 1;
+      refreshFinancialView();
+    };
+  }
 
+  if (methodEl) {
+    methodEl.value = currentFilters.method;
+    methodEl.onchange = (e) => {
+      currentFilters.method = e.target.value;
+      currentPage = 1;
+      refreshFinancialView();
+    };
+  }
+
+  if (exportBtn) {
+    exportBtn.onclick = exportFinancialCsv;
+  }
+
+  const cancelBtn = document.getElementById('settleCancelBtn');
   const confirmBtn = document.getElementById('settleConfirmBtn');
-  confirmBtn.onclick = async () => {
-    const utr = (document.getElementById('settleUtrInput')?.value || '').trim();
-    if (!utr) {
-      window.showToast('Please enter UTR reference number', 'error');
-      return;
-    }
-    if (!document.getElementById('settleConfirmCheck')?.checked) {
-      window.showToast('Please confirm payout disbursement', 'error');
-      return;
-    }
-
-    try {
-      confirmBtn.disabled = true;
-      confirmBtn.textContent = 'Processing...';
-      const res = await api.settlePayment(s.id, { utr });
+  const modal = document.getElementById('settlePaymentModal');
+  if (cancelBtn && modal) {
+    cancelBtn.onclick = () => {
       modal.classList.remove('open');
-      await loadData();
-      window.showToast(`Settlement completed! UTR: ${res.utr || utr}`);
-      window._viewVoucher(s.id, res.utr || utr);
-    } catch(err) {
-      window.showToast(err.message, 'error');
-    } finally {
-      confirmBtn.disabled = false;
-      confirmBtn.textContent = '✓ Approve & Settle';
-    }
-  };
-};
-
-window._viewVoucher = (id, utrOverride = null) => {
-  const s = allSettlements.find(item => item.id === id);
-  if (!s) return;
-
-  const com = s.payment?.commissionAmount || Math.round(((s.amount / 0.95) * 0.05) * 100) / 100;
-  const gross = s.payment?.amount || Math.round((s.amount + com) * 100) / 100;
-  const utr = utrOverride || s.payment?.transactionId || `UTR-${s.id?.slice(-8)?.toUpperCase()}`;
-
-  const voucherArea = document.getElementById('printableVoucherArea');
-  if (voucherArea) {
-    voucherArea.innerHTML = `
-      <div class="voucher-box">
-        <div class="voucher-header">
-          <div>
-            <div class="voucher-brand">🌿 DINASARI</div>
-            <div class="voucher-title">Official Payout Disbursement Voucher</div>
-          </div>
-          <div class="voucher-seal">✓ SETTLED &amp; VERIFIED</div>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;font-size:12px">
-          <div>
-            <span style="color:#64748b">Voucher / Settlement ID:</span><br/>
-            <strong>#SET-${s.id?.slice(-6)?.toUpperCase()}</strong>
-          </div>
-          <div>
-            <span style="color:#64748b">Date &amp; Time:</span><br/>
-            <strong>${new Date().toLocaleString('en-IN')}</strong>
-          </div>
-          <div>
-            <span style="color:#64748b">Bank Reference / UTR:</span><br/>
-            <strong style="color:#16a34a">${utr}</strong>
-          </div>
-          <div>
-            <span style="color:#64748b">Payment Mode:</span><br/>
-            <strong>Direct UPI / IMPS Bank Transfer</strong>
-          </div>
-        </div>
-
-        <div style="background:#f8fafc;padding:12px;border-radius:10px;margin-bottom:16px;font-size:12px">
-          <div style="font-weight:700;color:#0f172a;margin-bottom:4px">Beneficiary Worker Details:</div>
-          <div><strong>Name:</strong> ${s.worker?.name || 'Worker'}</div>
-          <div><strong>Mobile:</strong> ${s.worker?.phone || '—'}</div>
-          <div><strong>UPI ID:</strong> ${s.worker?.upiId || `${s.worker?.phone}@upi`}</div>
-        </div>
-
-        <div style="border-top:1px solid #e2e8f0;padding-top:12px">
-          <div class="voucher-row">
-            <span>Gross Job Booking Amount</span>
-            <span>₹${gross.toLocaleString('en-IN')}</span>
-          </div>
-          <div class="voucher-row" style="color:#ef4444">
-            <span>Platform Service Fee (5% Commission)</span>
-            <span>- ₹${com.toLocaleString('en-IN')}</span>
-          </div>
-          <div class="voucher-row total">
-            <span>Net Disbursed to Worker (95%)</span>
-            <span>₹${(s.amount || 0).toLocaleString('en-IN')}</span>
-          </div>
-        </div>
-
-        <div style="margin-top:20px;display:flex;justify-content:space-between;align-items:flex-end;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px">
-          <div>This is an electronically generated receipt issued by Dinasari Agro Platform.</div>
-          <div style="text-align:right">Authorized Signatory<br/><strong>Dinasari Finance Desk</strong></div>
-        </div>
-      </div>
-    `;
+      activeSettleTarget = null;
+    };
+  }
+  if (confirmBtn) {
+    confirmBtn.onclick = submitSettlement;
   }
 
-  const vModal = document.getElementById('payoutVoucherModal');
-  if (vModal) vModal.classList.add('open');
-};
+  const voucherModal = document.getElementById('payoutVoucherModal');
+  const voucherCloseBtn = document.getElementById('voucherCloseBtn');
+  const voucherCloseTop = document.getElementById('voucherCloseTop');
+  const voucherPrintBtn = document.getElementById('voucherPrintBtn');
+  if (voucherCloseBtn && voucherModal) voucherCloseBtn.onclick = () => voucherModal.classList.remove('open');
+  if (voucherCloseTop && voucherModal) voucherCloseTop.onclick = () => voucherModal.classList.remove('open');
+  if (voucherPrintBtn) voucherPrintBtn.onclick = () => window.print();
+}
 
-function exportCsv() {
-  if (activeTab === 'transactions') {
-    const rows = [['TxID','Farmer','Worker','Gross Amount','5% Commission','95% Net','Method','Status','Date']];
-    allPayments.forEach((p,i) => {
-      const com = p.commissionAmount || p.amount * 0.05;
-      rows.push([
-        `TRX-${p.id?.slice(-6)?.toUpperCase()}`, p.farmer?.name||'', p.worker?.name||'',
-        p.amount||0, com, p.amount - com, p.method||'', p.status, new Date(p.createdAt).toLocaleDateString()
-      ]);
+function renderActiveFilterChips() {
+  const el = document.getElementById('payActiveFilters');
+  if (!el) return;
+  const chips = [];
+  if (currentFilters.search) chips.push({ key: 'search', label: `Search: "${currentFilters.search}"` });
+  if (currentFilters.status) chips.push({ key: 'status', label: `Status: ${currentFilters.status}` });
+  if (currentFilters.method) chips.push({ key: 'method', label: `Method: ${currentFilters.method}` });
+  if (!chips.length) {
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = chips.map((c) => `
+    <span class="filter-chip" data-clear="${escapeHtml(c.key)}">
+      ${escapeHtml(c.label)} ✕
+    </span>
+  `).join('') + `<button type="button" id="payClearAllBtn" class="btn btn-xs btn-secondary">Reset</button>`;
+
+  el.querySelectorAll('.filter-chip[data-clear]').forEach((chip) => {
+    chip.onclick = () => {
+      const k = chip.dataset.clear;
+      currentFilters[k] = '';
+      if (k === 'search') { const s = document.getElementById('paySearch'); if (s) s.value = ''; }
+      if (k === 'status') { const s = document.getElementById('payStatusFilter'); if (s) s.value = ''; }
+      if (k === 'method') { const s = document.getElementById('payMethodFilter'); if (s) s.value = ''; }
+      currentPage = 1;
+      refreshFinancialView();
+    };
+  });
+  document.getElementById('payClearAllBtn')?.addEventListener('click', () => {
+    currentFilters = { status: '', search: '', method: '' };
+    ['paySearch', 'payStatusFilter', 'payMethodFilter'].forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) node.value = '';
     });
-    triggerCsvDownload(rows, 'transactions');
-  } else {
-    const rows = [['SettleID','Worker','Worker Phone','Worker UPI','Earning Share','Status','Date']];
-    allSettlements.forEach((s,i) => {
-      rows.push([
-        `SET-${s.id?.slice(-6)?.toUpperCase()}`, s.worker?.name||'', s.worker?.phone||'',
-        s.worker?.upiId||'', s.amount||0, s.status, new Date(s.createdAt).toLocaleDateString()
-      ]);
+    currentPage = 1;
+    refreshFinancialView();
+  });
+}
+
+async function refreshFinancialView() {
+  renderActiveFilterChips();
+  const tbody = document.getElementById('financialBody');
+  const headersEl = document.getElementById('tableHeaders');
+  const titleEl = document.getElementById('payTableTitle');
+  const subEl = document.getElementById('payTableSubtitle');
+  if (!tbody || !headersEl) return;
+
+  tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--text-muted);">Loading...</td></tr>';
+
+  try {
+    const params = new URLSearchParams({
+      page: String(currentPage),
+      limit: String(PAGE_LIMIT),
     });
-    triggerCsvDownload(rows, 'settlements');
+    if (currentFilters.search) params.set('search', currentFilters.search);
+    if (currentFilters.status) params.set('status', currentFilters.status);
+
+    api.getSettlements('?status=pending&limit=1').then((sRes) => {
+      const pendingCount = sRes.total ?? (sRes.settlements || []).length ?? 0;
+      const pill = document.getElementById('pendingSettlePill');
+      if (pill) {
+        pill.textContent = pendingCount;
+        pill.style.display = pendingCount > 0 ? 'inline-flex' : 'none';
+      }
+    }).catch(() => {});
+
+    if (currentTab === 'transactions') {
+      if (titleEl) titleEl.textContent = 'Transaction Ledger';
+      if (subEl) subEl.textContent = 'All worker payouts, platform commission splits & gateway references';
+
+      if (currentFilters.method) params.set('method', currentFilters.method.toLowerCase());
+      const res = await api.getPayments(`?${params.toString()}`);
+      let rows = res.payments || res.data || [];
+      const pagination = {
+        page: res.page || currentPage,
+        totalPages: res.pages || res.pagination?.pages || 1,
+        total: res.total ?? rows.length,
+      };
+
+      rows = sortRows(rows);
+      lastLoadedRows = rows;
+
+      renderTransactionsKpis(rows, pagination.total);
+      renderMethodBreakdown(rows);
+
+      headersEl.innerHTML = `
+        <th data-sort="id" style="cursor:pointer;">Ref ID</th>
+        <th>Farmer / Payer</th>
+        <th>Worker / Payee</th>
+        <th>Job</th>
+        <th data-sort="amount" style="cursor:pointer;">Gross / Fee</th>
+        <th>Method</th>
+        <th data-sort="status" style="cursor:pointer;">Status</th>
+        <th data-sort="createdAt" style="cursor:pointer;">Date & Actions</th>
+      `;
+      bindSortHeaders();
+
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted);">No transactions match your filters.</td></tr>';
+      } else {
+        tbody.innerHTML = rows.map((p) => {
+          const payer = p.farmer?.name || p.payer?.name || 'Farmer';
+          const payee = p.worker?.name || p.payee?.name || 'Worker';
+          const jobTitle = p.job?.workType || (p.jobId ? `Job #${String(p.jobId).slice(-6)}` : 'Direct');
+          const gross = Number(p.amount || p.totalAmount || 0);
+          const fee = Number(p.platformFee || p.commission || 0);
+          const isPaid = ['paid', 'completed', 'settled'].includes(String(p.status || '').toLowerCase());
+          const dateStr = p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '-';
+          return `
+            <tr>
+              <td><span class="mono" style="font-size:11px;color:var(--text-muted);">${escapeHtml(String(p.id || '').slice(-8))}</span></td>
+              <td><strong>${escapeHtml(payer)}</strong></td>
+              <td>${escapeHtml(payee)}</td>
+              <td><span style="font-size:12px;">${escapeHtml(jobTitle)}</span></td>
+              <td>
+                <div style="font-weight:700;color:var(--text);">${formatCurrency(gross)}</div>
+                ${fee > 0 ? `<div style="font-size:11px;color:var(--primary);">Fee: ${formatCurrency(fee)}</div>` : ''}
+              </td>
+              <td>${getMethodBadge(p.method)}</td>
+              <td>${getStatusBadge(p.status)}</td>
+              <td>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(dateStr)}</span>
+                  ${!isPaid ? `<button class="btn btn-xs btn-success" onclick="window._markAdminPay('${escapeHtml(p.id)}', 'completed')">✓ Mark Paid</button>` : ''}
+                  <button class="btn btn-xs btn-secondary" onclick="window._viewVoucher('${escapeHtml(p.id)}')">🧾</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+      renderPagination(pagination);
+    } else {
+      if (titleEl) titleEl.textContent = 'Worker & Leader Settlements';
+      if (subEl) subEl.textContent = 'Manual NEFT / UPI settlement queue for completed jobs';
+
+      const res = await api.getSettlements(`?${params.toString()}`);
+      let rows = res.settlements || res.data || [];
+      const pagination = {
+        page: res.page || currentPage,
+        totalPages: res.pages || res.pagination?.pages || 1,
+        total: res.total ?? rows.length,
+      };
+      rows = sortRows(rows);
+      lastLoadedRows = rows;
+
+      renderSettlementKpis(rows, pagination.total);
+      renderMethodBreakdown(rows);
+
+      headersEl.innerHTML = `
+        <th>Ref ID</th>
+        <th>Recipient</th>
+        <th>Job Context</th>
+        <th>Net Payout</th>
+        <th>UTR / Reference</th>
+        <th>Status</th>
+        <th>Actions</th>
+      `;
+
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-muted);">No pending or completed settlements found.</td></tr>';
+      } else {
+        tbody.innerHTML = rows.map((s) => {
+          const recipient = s.worker?.name || s.recipient?.name || 'Worker';
+          const context = s.payment?.job?.workType || s.payment?.farmer?.name || 'Worker Payout';
+          const net = Number(s.netAmount || s.workerAmount || s.amount || s.payment?.amount || 0);
+          const utr = s.utr || s.referenceId || s.transactionRef || '—';
+          const isSettled = ['settled', 'paid', 'completed'].includes(String(s.status || '').toLowerCase());
+          return `
+            <tr>
+              <td><span class="mono" style="font-size:11px;color:var(--text-muted);">${escapeHtml(String(s.id || '').slice(-8))}</span></td>
+              <td><strong>${escapeHtml(recipient)}</strong><div style="font-size:11px;color:var(--text-muted);">${escapeHtml(s.worker?.phone || '')}</div></td>
+              <td><span style="font-size:12px;color:var(--text-muted);">${escapeHtml(context)}</span></td>
+              <td><strong style="color:var(--primary);">${formatCurrency(net)}</strong></td>
+              <td><span class="mono" style="font-size:12px;">${escapeHtml(utr)}</span></td>
+              <td>${getStatusBadge(s.status || 'pending')}</td>
+              <td>
+                <div style="display:flex;gap:6px;">
+                  ${!isSettled
+                    ? `<button class="btn btn-xs btn-primary" onclick="window._openSettleModal('${escapeHtml(s.id)}', '${escapeHtml(recipient)}', ${net})">🏦 Settle Now</button>`
+                    : `<button class="btn btn-xs btn-secondary" onclick="window._viewVoucher('${escapeHtml(s.id)}')">🧾 Voucher</button>`}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+      renderPagination(pagination);
+    }
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger);text-align:center;padding:24px;">Error loading financial data: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
-function triggerCsvDownload(rows, name) {
-  const csv = rows.map(r => r.join(',')).join('\n');
-  const a = document.createElement('a');
-  a.href = `data:text/csv,${encodeURIComponent(csv)}`;
-  a.download = `${name}_${Date.now()}.csv`;
-  a.click();
-  window.showToast('CSV exported successfully');
+function renderTransactionsKpis(rows, totalCount) {
+  const kpiEl = document.getElementById('payKpis');
+  if (!kpiEl) return;
+  const totalVol = rows.reduce((sum, p) => sum + Number(p.amount || p.totalAmount || 0), 0);
+  const totalFees = rows.reduce((sum, p) => sum + Number(p.platformFee || p.commission || 0), 0);
+  const paidVol = rows
+    .filter((p) => ['paid', 'completed', 'settled'].includes(String(p.status || '').toLowerCase()))
+    .reduce((sum, p) => sum + Number(p.amount || p.totalAmount || 0), 0);
+  const pendingCount = rows.filter((p) => String(p.status || '').toLowerCase() === 'pending').length;
+
+  kpiEl.innerHTML = `
+    <div class="stat-card clickable" onclick="document.getElementById('payStatusFilter').value='';document.getElementById('payStatusFilter').dispatchEvent(new Event('change'))">
+      <div class="stat-label">Page / Total Records</div>
+      <div class="stat-value">${rows.length} <span style="font-size:13px;font-weight:500;color:var(--text-muted);">/ ${totalCount}</span></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Gross Volume (Page)</div>
+      <div class="stat-value" style="color:var(--primary);">${formatCurrency(totalVol)}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Platform Fees (Page)</div>
+      <div class="stat-value" style="color:var(--info);">${formatCurrency(totalFees)}</div>
+    </div>
+    <div class="stat-card clickable" onclick="document.getElementById('payStatusFilter').value='pending';document.getElementById('payStatusFilter').dispatchEvent(new Event('change'))">
+      <div class="stat-label">Pending Clearing</div>
+      <div class="stat-value" style="color:var(--accent);">${pendingCount} <span style="font-size:12px;color:var(--text-muted);font-weight:500;">(${formatCurrency(Math.max(0, totalVol - paidVol))})</span></div>
+    </div>
+  `;
+}
+
+function renderSettlementKpis(rows, totalCount) {
+  const kpiEl = document.getElementById('payKpis');
+  if (!kpiEl) return;
+  const pending = rows.filter((s) => !['settled', 'paid', 'completed'].includes(String(s.status || '').toLowerCase()));
+  const settled = rows.filter((s) => ['settled', 'paid', 'completed'].includes(String(s.status || '').toLowerCase()));
+  const pendingAmt = pending.reduce((sum, s) => sum + Number(s.netAmount || s.workerAmount || s.amount || s.payment?.amount || 0), 0);
+  const settledAmt = settled.reduce((sum, s) => sum + Number(s.netAmount || s.workerAmount || s.amount || s.payment?.amount || 0), 0);
+
+  kpiEl.innerHTML = `
+    <div class="stat-card"><div class="stat-label">Total Queue</div><div class="stat-value">${totalCount}</div></div>
+    <div class="stat-card"><div class="stat-label">Pending Payouts</div><div class="stat-value" style="color:var(--accent);">${pending.length}</div></div>
+    <div class="stat-card"><div class="stat-label">Pending Liability</div><div class="stat-value" style="color:var(--danger);">${formatCurrency(pendingAmt)}</div></div>
+    <div class="stat-card"><div class="stat-label">Disbursed (Page)</div><div class="stat-value" style="color:var(--primary);">${formatCurrency(settledAmt)}</div></div>
+  `;
+}
+
+function renderMethodBreakdown(rows) {
+  const bar = document.getElementById('payMethodBar');
+  const legend = document.getElementById('payMethodLegend');
+  if (!bar || !legend) return;
+  let upi = 0, cash = 0, card = 0;
+  rows.forEach((r) => {
+    const m = String(r.method || r.payment?.method || 'UPI').toUpperCase();
+    const amt = Number(r.amount || r.totalAmount || r.netAmount || 1);
+    if (m.includes('CASH')) cash += amt;
+    else if (m.includes('CARD') || m.includes('RAZORPAY')) card += amt;
+    else upi += amt;
+  });
+  const total = upi + cash + card || 1;
+  const pUpi = Math.round((upi / total) * 100);
+  const pCash = Math.round((cash / total) * 100);
+  const pCard = Math.max(0, 100 - pUpi - pCash);
+
+  bar.innerHTML = `
+    <div class="dist-seg" style="width:${pUpi}%;background:var(--info);" title="UPI: ${formatCurrency(upi)}"></div>
+    <div class="dist-seg" style="width:${pCash}%;background:var(--accent);" title="Cash: ${formatCurrency(cash)}"></div>
+    <div class="dist-seg" style="width:${pCard}%;background:#8b5cf6;" title="Razorpay/Card: ${formatCurrency(card)}"></div>
+  `;
+  legend.innerHTML = `
+    <span style="color:var(--info);">● UPI ${pUpi}%</span> &nbsp;
+    <span style="color:var(--accent);">● Cash ${pCash}%</span> &nbsp;
+    <span style="color:#c4b5fd;">● Razorpay ${pCard}%</span>
+  `;
+}
+
+function sortRows(rows) {
+  return [...rows].sort((a, b) => {
+    let va = a[sortField];
+    let vb = b[sortField];
+    if (sortField === 'amount') {
+      va = Number(a.amount || a.totalAmount || a.netAmount || 0);
+      vb = Number(b.amount || b.totalAmount || b.netAmount || 0);
+    } else if (sortField === 'createdAt') {
+      va = new Date(a.createdAt || 0).getTime();
+      vb = new Date(b.createdAt || 0).getTime();
+    } else {
+      va = String(va || '').toLowerCase();
+      vb = String(vb || '').toLowerCase();
+    }
+    if (va < vb) return sortOrder === 'asc' ? -1 : 1;
+    if (va > vb) return sortOrder === 'asc' ? 1 : -1;
+    return 0;
+  });
+}
+
+function bindSortHeaders() {
+  document.querySelectorAll('#tableHeaders th[data-sort]').forEach((th) => {
+    th.onclick = () => {
+      const f = th.dataset.sort;
+      if (sortField === f) sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+      else { sortField = f; sortOrder = 'desc'; }
+      refreshFinancialView();
+    };
+  });
+}
+
+function renderPagination(pagination) {
+  const el = document.getElementById('payPagination');
+  if (!el) return;
+  const { page = 1, totalPages = 1, total = 0 } = pagination;
+  el.innerHTML = `
+    <span style="font-size:12px;color:var(--text-muted);">Showing page <strong>${page}</strong> of <strong>${totalPages}</strong> (${total} records)</span>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-sm btn-secondary" ${page <= 1 ? 'disabled' : ''} onclick="window._financialPage(${page - 1})">← Prev</button>
+      <button class="btn btn-sm btn-secondary" ${page >= totalPages ? 'disabled' : ''} onclick="window._financialPage(${page + 1})">Next →</button>
+    </div>
+  `;
+}
+
+window._financialPage = (p) => {
+  if (p < 1) return;
+  currentPage = p;
+  refreshFinancialView();
+};
+
+window._markAdminPay = async (id, status) => {
+  try {
+    await api.updatePayment(id, { status });
+    if (window.showToast) window.showToast(`Payment marked ${status}`);
+    await refreshFinancialView();
+  } catch (err) {
+    if (window.showToast) window.showToast(err.message, 'error');
+    else alert('Failed to update payment: ' + err.message);
+  }
+};
+
+window._openSettleModal = (id, name, amount) => {
+  const modal = document.getElementById('settlePaymentModal');
+  const details = document.getElementById('settleModalDetails');
+  const utrInput = document.getElementById('settleUtrInput');
+  const check = document.getElementById('settleConfirmCheck');
+  if (!modal || !details) return;
+  activeSettleTarget = { id, name, amount };
+  details.innerHTML = `Recipient: <strong>${escapeHtml(name)}</strong><br/>Payout Amount: <strong style="color:var(--primary);">${formatCurrency(amount)}</strong><br/>Record ID: <span class="mono">${escapeHtml(id)}</span>`;
+  if (utrInput) utrInput.value = '';
+  if (check) check.checked = false;
+  modal.classList.add('open');
+};
+
+async function submitSettlement() {
+  if (!activeSettleTarget) return;
+  const utrInput = document.getElementById('settleUtrInput');
+  const check = document.getElementById('settleConfirmCheck');
+  const modal = document.getElementById('settlePaymentModal');
+  const utr = utrInput?.value?.trim() || '';
+  if (!utr) { alert('Please enter a valid UTR or NEFT/UPI bank reference number.'); return; }
+  if (!check?.checked) { alert('Please confirm you verified the bank transfer before recording settlement.'); return; }
+
+  try {
+    await api.settlePayment(activeSettleTarget.id, { utr });
+    if (modal) modal.classList.remove('open');
+    activeSettleTarget = null;
+    if (window.showToast) window.showToast('Settlement processed successfully');
+    await refreshFinancialView();
+  } catch (err) {
+    if (window.showToast) window.showToast(err.message, 'error');
+    else alert('Settlement failed: ' + err.message);
+  }
+}
+
+window._viewVoucher = (id) => {
+  const row = lastLoadedRows.find((r) => String(r.id) === String(id));
+  const modal = document.getElementById('payoutVoucherModal');
+  const area = document.getElementById('printableVoucherArea');
+  if (!modal || !area || !row) return;
+  const payer = row.farmer?.name || row.payment?.farmer?.name || 'DINASARI Platform';
+  const payee = row.worker?.name || row.recipient?.name || 'Registered Partner';
+  const amt = Number(row.netAmount || row.amount || row.totalAmount || row.payment?.amount || 0);
+  const fee = Number(row.platformFee || row.commission || 0);
+  const dt = row.createdAt ? new Date(row.createdAt).toLocaleString('en-IN') : new Date().toLocaleString('en-IN');
+
+  area.innerHTML = `
+    <div class="voucher-box">
+      <div class="voucher-header">
+        <div>
+          <div class="voucher-brand">DINASARI</div>
+          <div class="voucher-title">Workforce Payout Voucher</div>
+        </div>
+        <div class="voucher-seal">${escapeHtml(String(row.status || 'completed').toUpperCase())}</div>
+      </div>
+      <div class="voucher-row"><span>Voucher / Txn ID</span><span class="mono"><strong>${escapeHtml(row.id)}</strong></span></div>
+      <div class="voucher-row"><span>Date</span><span>${escapeHtml(dt)}</span></div>
+      <div class="voucher-row"><span>Payer</span><span>${escapeHtml(payer)}</span></div>
+      <div class="voucher-row"><span>Payee</span><span><strong>${escapeHtml(payee)}</strong></span></div>
+      <div class="voucher-row"><span>Method / UTR</span><span>${escapeHtml(row.method || 'UPI')} (${escapeHtml(row.utr || row.upiRef || row.transactionId || 'N/A')})</span></div>
+      <div class="voucher-row"><span>Platform Fee</span><span>${formatCurrency(fee)}</span></div>
+      <div class="voucher-row total"><span>Settled Amount</span><span>${formatCurrency(amt)}</span></div>
+    </div>
+  `;
+  modal.classList.add('open');
+};
+
+async function exportFinancialCsv() {
+  try {
+    const params = new URLSearchParams({ page: '1', limit: '500' });
+    if (currentFilters.search) params.set('search', currentFilters.search);
+    if (currentFilters.status) params.set('status', currentFilters.status);
+    const res = currentTab === 'transactions'
+      ? await api.getPayments(`?${params.toString()}`)
+      : await api.getSettlements(`?${params.toString()}`);
+    const rows = res.payments || res.settlements || res.data || [];
+    const header = ['ID', 'Status', 'Method', 'Amount', 'PlatformFee', 'UTR', 'CreatedAt'];
+    const csvLines = [header.join(',')];
+    rows.forEach((r) => {
+      const vals = [
+        r.id,
+        r.status,
+        r.method || 'UPI',
+        r.amount || r.netAmount || r.totalAmount || 0,
+        r.platformFee || r.commission || 0,
+        r.utr || r.upiRef || r.transactionId || '',
+        r.createdAt || '',
+      ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`);
+      csvLines.push(vals.join(','));
+    });
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dinasari_${currentTab}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    alert('CSV export failed: ' + err.message);
+  }
 }

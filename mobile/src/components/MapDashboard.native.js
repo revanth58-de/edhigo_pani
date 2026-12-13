@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, Platform, Text, TouchableOpacity, Animated, Easing } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import useConfigStore from '../store/configStore';
 
 const isWeb = Platform.OS === 'web';
 let MapView, Marker, PROVIDER_GOOGLE;
@@ -137,12 +138,15 @@ const MapDashboard = ({ markers = [], userLocation, height = 300, onMarkerPress,
                 if (!cancelled) setDeviceLocation({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
             } catch (_) {}
 
-            // Watch for live updates (every 5s or 10m movement)
+            // Watch for live updates using admin-configured telemetry thresholds
+            const { telemetryPingInterval, telemetryDistanceThreshold } = useConfigStore.getState();
+            const timeInterval = Math.max(3000, (Number(telemetryPingInterval) || 30) * 1000);
+            const distanceInterval = Math.max(5, Number(telemetryDistanceThreshold) || 20);
             locationSubRef.current = await Location.watchPositionAsync(
                 {
                     accuracy: Location.Accuracy.Balanced,
-                    timeInterval: 5000,
-                    distanceInterval: 10,
+                    timeInterval,
+                    distanceInterval,
                 },
                 (pos) => {
                     if (!cancelled) setDeviceLocation({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });

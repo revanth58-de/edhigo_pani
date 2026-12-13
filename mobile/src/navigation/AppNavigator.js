@@ -1,13 +1,14 @@
 // Complete App Navigation Structure - All 32 Screens Wired
 // Re-bundle trigger - force update 1
 import React, { useEffect, useState } from 'react';
-import { View, Platform, TouchableOpacity, Alert } from 'react-native';
+import { View, Platform, TouchableOpacity, Alert, Text } from 'react-native';
 import CustomLoader from '../components/CustomLoader';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import useAuthStore from '../store/authStore';
+import useConfigStore from '../store/configStore';
 import { colors } from '../theme/colors';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
@@ -24,7 +25,7 @@ const isExpoGo = Platform.OS !== 'web' && (
 
 // Ensure foreground notifications show a visual UI banner
 // Wrapped in try/catch — expo-notifications native module isn't available on web
-if (Platform.OS !== 'web' && Constants.appOwnership !== 'expo') {
+if (Platform.OS !== 'web' && !isExpoGo) {
   try {
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
@@ -310,6 +311,9 @@ const AppNavigator = () => {
   const user = useAuthStore((state) => state.user);
   const hydrated = useAuthStore((state) => state._hydrated);
   const rehydrate = useAuthStore((state) => state.rehydrate);
+  const maintenanceMode = useConfigStore((state) => state.maintenanceMode);
+  const maintenanceMessage = useConfigStore((state) => state.maintenanceMessage);
+  const configLoading = useConfigStore((state) => state.loading);
   
   const navigationRef = useNavigationContainerRef();
   const [canGoBack, setCanGoBack] = useState(false);
@@ -321,6 +325,7 @@ const AppNavigator = () => {
 
   useEffect(() => {
     rehydrate();
+    useConfigStore.getState().fetchConfig();
     
     // Check and cache camera permission on startup once
     // Uses dynamic import — expo-camera crashes on web if imported at top level
@@ -424,7 +429,16 @@ const AppNavigator = () => {
         responseListener = Notifications.addNotificationResponseReceivedListener((response) => {
           const data = response?.notification?.request?.content?.data;
           if (data?.screen && navigationRef.current?.navigate) {
-            navigationRef.current.navigate(data.screen, data.params || data);
+            const isLeader = user?.role === 'leader';
+            if ((data.screen === 'JobOffer' || data.screen === 'GroupJobOffer') && isLeader) {
+              navigationRef.current.navigate('GroupJobOffer', {
+                groupId: data.groupId || data.params?.groupId || null,
+                jobData: data.params?.jobData || data.params?.job || { ...data, id: data.jobId || data.params?.job?.id },
+                workerCount: data.workersNeeded || data.params?.workerCount,
+              });
+            } else {
+              navigationRef.current.navigate(data.screen, data.params || data);
+            }
           }
         });
       } catch (err) {
@@ -568,29 +582,37 @@ const AppNavigator = () => {
     const handleWorkDone = (data) => {
       if (user?.role === 'worker') {
         alertSoundService.playAttendanceSuccess('out');
+        const qrParams = { job: { id: data.jobId }, autoCheckout: true };
         useNotificationStore.getState().addNotification({
           type: 'attendance',
           title: '🌾 Work Completed!',
           body: 'The farmer marked work as done. Scan the check-out QR.',
           icon: 'fact-check',
-          data: { screen: 'QRScanner', params: { job: { id: data.jobId }, autoCheckout: true } },
+          data: { screen: 'QRScanner', params: qrParams },
         });
-        Alert.alert(
-          '🌾 Work Completed!',
-          'The farmer has marked the work as done. Please scan the check-out QR code now.',
-          [
-            {
-              text: 'Scan Check-Out QR',
-              onPress: () => {
-                navigationRef.current?.navigate('QRScanner', {
-                  job: { id: data.jobId },
-                  autoCheckout: true,
-                });
+        if (Platform.OS === 'web') {
+          useNotificationStore.getState().showInAppBanner({
+            title: '🌾 Work Completed!',
+            body: 'The farmer has marked the work as done. Scan the check-out QR code now.',
+            actionLabel: 'Scan Check-Out QR',
+            screen: 'QRScanner',
+            params: qrParams,
+          });
+        } else {
+          Alert.alert(
+            '🌾 Work Completed!',
+            'The farmer has marked the work as done. Please scan the check-out QR code now.',
+            [
+              {
+                text: 'Scan Check-Out QR',
+                onPress: () => {
+                  navigationRef.current?.navigate('QRScanner', qrParams);
+                },
               },
-            },
-          ],
-          { cancelable: false }
-        );
+            ],
+            { cancelable: false }
+          );
+        }
       }
     };
     socketService.onWorkDone(handleWorkDone);
@@ -608,16 +630,39 @@ const AppNavigator = () => {
     };
     socketService.onJobCancelled(handleJobCancelled);
 
-    // ── New job offer pushed to worker ──────────────────────────────
+    // ── New job offer pushed to worker or group leader ─────────────
     const handleNewOfferNotif = (offer) => {
-      alertSoundService.playJobOfferAlert(offer.workType, offer.payPerDay);
+      alertSoundService.playJobOfferAlert(offer.workType, offer.payPerDay, offer.jobId);
+      const isLeaderOffer = user?.role === 'leader' || offer.workerType === 'group';
+      const offerJob = { ...offer, id: offer.jobId };
+      const targetScreen = isLeaderOffer ? 'GroupJobOffer' : 'JobOffer';
+      const targetParams = isLeaderOffer
+        ? {
+            groupId: offer.groupId || null,
+            jobData: offerJob,
+            workerCount: offer.workersNeeded,
+          }
+        : { job: offerJob };
+      const title = offer.reOpened ? '🔄 Job Available Again!' : '🌾 New Job Offer!';
+      const body = `${offer.workType || 'Farm Work'} • ₹${offer.payPerDay}/day • ${offer.distanceLabel || 'Nearby'}`;
+
       useNotificationStore.getState().addNotification({
         type: 'job',
-        title: '🌾 New Job Offer!',
-        body: `${offer.workType || 'Farm Work'} • ₹${offer.payPerDay}/day • ${offer.distanceLabel || 'Nearby'}`,
+        title,
+        body,
         icon: 'work',
-        data: { screen: 'JobOffer', params: { job: { ...offer, id: offer.jobId } } },
+        data: { screen: targetScreen, params: targetParams },
       });
+
+      if (Platform.OS === 'web') {
+        useNotificationStore.getState().showInAppBanner({
+          title,
+          body,
+          actionLabel: 'View Offer',
+          screen: targetScreen,
+          params: targetParams,
+        });
+      }
     };
     socketService.onNewOffer(handleNewOfferNotif);
 
@@ -632,6 +677,7 @@ const AppNavigator = () => {
         isGroup: data.isGroup,
         groupName: data.groupName,
         workType: data.workType,
+        jobId: data.jobId,
       });
 
       useNotificationStore.getState().addNotification({
@@ -643,29 +689,40 @@ const AppNavigator = () => {
       });
 
       if (user?.role === 'farmer') {
-        Alert.alert(
-          '🎉 Job Accepted!',
-          `${displayName} accepted your job!\n\n${data.isFullyStaffed ? 'Your request is now fully staffed!' : `Workers joined: ${data.acceptedCount}/${data.workersNeeded}`}`,
-          [
-            {
-              text: 'View on Map 📍',
-              onPress: () => {
-                navigationRef.current?.navigate('RequestAccepted', {
-                  jobId: data.jobId,
-                  job: data,
-                });
+        const bodyMsg = `${displayName} accepted your job!\n\n${data.isFullyStaffed ? 'Your request is now fully staffed!' : `Workers joined: ${data.acceptedCount}/${data.workersNeeded}`}`;
+        if (Platform.OS === 'web') {
+          useNotificationStore.getState().showInAppBanner({
+            title: '🎉 Job Accepted!',
+            body: bodyMsg,
+            actionLabel: 'View on Map 📍',
+            screen: 'RequestAccepted',
+            params: { jobId: data.jobId, job: data },
+          });
+        } else {
+          Alert.alert(
+            '🎉 Job Accepted!',
+            bodyMsg,
+            [
+              {
+                text: 'View on Map 📍',
+                onPress: () => {
+                  navigationRef.current?.navigate('RequestAccepted', {
+                    jobId: data.jobId,
+                    job: data,
+                  });
+                },
               },
-            },
-            { text: 'OK', style: 'cancel' },
-          ]
-        );
+              { text: 'OK', style: 'cancel' },
+            ]
+          );
+        }
       }
     };
     socketService.onJobAccepted(handleJobAccepted);
 
     // ── Real-time notification updates from server ─────────────────
     const handleNewNotification = (notif) => {
-      alertSoundService.playNotificationAlert(notif.title, notif.body);
+      alertSoundService.playNotificationAlert(notif.title, notif.body, notif.data);
       const type = getNotificationType(notif);
       useNotificationStore.getState().addNotification({
         id: notif.id,
@@ -698,6 +755,31 @@ const AppNavigator = () => {
     );
   }
 
+  if (maintenanceMode) {
+    return (
+      <SafeAreaView style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F2F4F0', padding: 24 }}>
+        <View style={{ backgroundColor: '#FFF', borderRadius: 20, padding: 28, alignItems: 'center', maxWidth: 420, width: '100%', elevation: 4 }}>
+          <MaterialIcons name="engineering" size={56} color="#D97706" />
+          <Text style={{ fontSize: 22, fontWeight: '800', color: '#111827', marginTop: 14, textAlign: 'center' }}>
+            Scheduled Maintenance
+          </Text>
+          <Text style={{ fontSize: 14, color: '#4B5563', marginTop: 10, textAlign: 'center', lineHeight: 21 }}>
+            {maintenanceMessage}
+          </Text>
+          <TouchableOpacity
+            onPress={() => useConfigStore.getState().fetchConfig()}
+            disabled={configLoading}
+            style={{ marginTop: 22, backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 }}
+          >
+            <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 15 }}>
+              {configLoading ? 'Checking...' : 'Retry Connection'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }} edges={['left', 'right', 'bottom']}>
       <NavigationContainer 
@@ -722,7 +804,7 @@ const AppNavigator = () => {
         )}
       </NavigationContainer>
 
-      <NotificationOverlay />
+      <NotificationOverlay navigationRef={navigationRef} />
     </SafeAreaView>
   );
 };

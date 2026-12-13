@@ -81,17 +81,18 @@ const JobOfferScreen = ({ navigation, route }) => {
     socketService.onJobTaken(handleJobTaken);
 
     // Listen for job cancellation by farmer
-    socketService.onJobCancelled((data) => {
+    const handleJobCancelled = (data) => {
       if (data.jobId === job.id) {
         navigation.replace('JobCancelled', {
           job: { ...job, farmerName: data.farmerName, workType: data.workType },
         });
       }
-    });
+    };
+    socketService.onJobCancelled(handleJobCancelled);
 
     return () => {
       socketService.offJobTaken(jobTakenHandlerRef.current);
-      socketService.offJobCancelled();
+      socketService.offJobCancelled(handleJobCancelled);
     };
   }, [job?.id, user?.id]);
 

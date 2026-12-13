@@ -33,6 +33,10 @@ const LeaderHomeScreen = ({ navigation, route }) => {
   const [groups, setGroups] = useState([]);
   const [payments, setPayments] = useState([]);
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const groupsRef = useRef([]);
+  useEffect(() => {
+    groupsRef.current = groups;
+  }, [groups]);
 
   // Fetch available group jobs from the server (for manual browse / poll fallback)
   const fetchGroupJobs = useCallback(async () => {
@@ -135,7 +139,7 @@ const LeaderHomeScreen = ({ navigation, route }) => {
           {
             text: 'View Offer',
             onPress: () => {
-              const myLedGroup = groups.find(g => g.leaderId === user?.id);
+              const myLedGroup = groupsRef.current.find(g => g.leaderId === user?.id);
               navigation.navigate('GroupJobOffer', {
                 groupId: myLedGroup?.id || null,
                 jobData: { ...jobData, id: jobData.jobId },

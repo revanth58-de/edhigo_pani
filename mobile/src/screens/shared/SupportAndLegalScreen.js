@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { legalTexts } from '../../stubs/legalTexts';
+import { notificationAPI } from '../../services/api';
 
 const SupportAndLegalScreen = ({ navigation }) => {
   const [selectedDoc, setSelectedDoc] = useState(null);
@@ -34,27 +35,30 @@ const SupportAndLegalScreen = ({ navigation }) => {
     setDocModalVisible(true);
   };
 
-  const handleSubscribe = () => {
+  const handleSubscribe = async () => {
     if (!email.trim()) {
       Alert.alert('Error', 'Please enter a valid email address.');
       return;
     }
-    const emailRegex = /^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$/;
+    const emailRegex = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
     if (!emailRegex.test(email.trim())) {
       Alert.alert('Error', 'Please enter a valid email address.');
       return;
     }
 
     setSubmittingEmail(true);
-    // Simulate API call
-    setTimeout(() => {
-      setSubmittingEmail(false);
+    try {
+      await notificationAPI.subscribe(email.trim());
       Alert.alert(
         'Success',
         'Thank you for subscribing! We will keep you updated with the latest agricultural trends.',
         [{ text: 'OK', onPress: () => setEmail('') }]
       );
-    }, 1000);
+    } catch (err) {
+      Alert.alert('Error', err?.response?.data?.error || 'Could not subscribe right now. Please try again.');
+    } finally {
+      setSubmittingEmail(false);
+    }
   };
 
   return (

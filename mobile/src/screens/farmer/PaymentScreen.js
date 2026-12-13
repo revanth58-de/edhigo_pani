@@ -424,7 +424,8 @@ const PaymentScreen = ({ navigation, route }) => {
           if (confirmResp.success) {
             setStep('success');
           } else {
-            setStep('success'); // Fallback to avoid blocking farmer in UI
+            setErrorMessage(confirmResp.message || 'UPI payment could not be confirmed. Please retry or check your payment history.');
+            setStep('failed');
           }
         } else {
           // Cards & Netbanking: Initiate real Razorpay Payment Order

@@ -37,6 +37,22 @@ const TYPE_ICONS = {
 
 const useNotificationStore = create((set, get) => ({
   notifications: [],
+  activeBanner: null,
+
+  showInAppBanner: (banner) => {
+    if (!banner) return;
+    set({
+      activeBanner: {
+        title: banner.title || 'Notification',
+        body: banner.body || '',
+        actionLabel: banner.actionLabel || 'View',
+        screen: banner.screen || null,
+        params: banner.params || null,
+      },
+    });
+  },
+
+  dismissInAppBanner: () => set({ activeBanner: null }),
 
   // Add a notification (deduplicates by id)
   addNotification: (notification) => {

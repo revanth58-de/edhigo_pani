@@ -196,7 +196,7 @@ const AvailableWorkersScreen = ({ route, navigation }) => {
 
           <View style={styles.avatarContainer}>
             <Image
-              source={{ uri: w.photoUrl || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200&auto=format&fit=crop' }}
+              source={w.photoUrl ? { uri: w.photoUrl } : require('../../../assets/dinasari_emblem.png')}
               style={styles.avatar}
             />
             {w.ratingAvg > 0 && (

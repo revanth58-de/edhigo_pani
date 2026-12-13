@@ -1,60 +1,81 @@
-import { api } from '../api.js';
+import { api, escapeHtml } from '../api.js';
 
-const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+let chartDays = 7;
+let chartMetric = 'both'; // 'both' | 'jobs' | 'revenue'
+let lastActivityData = [];
 
 export async function loadStats(isSilent = false) {
   const el = document.getElementById('page-stats');
-  
-  // Render layout shell synchronously if not already present or if not silent
+
   if (!isSilent || !document.getElementById('chartArea')) {
     el.innerHTML = `
-      <!-- KPI Row -->
+      <!-- Top Action Strip -->
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">
+        <div style="display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text-muted)">
+          <span class="badge badge-green">● Live Telemetry</span>
+          <span id="stats-cached-at">Syncing...</span>
+        </div>
+        <button class="btn btn-outline btn-xs" id="forceInvalidateBtn">⚡ Force Live Sync</button>
+      </div>
+
+      <!-- KPI Row (Clickable to jump straight to module) -->
       <div class="stats-grid">
-        ${kpi('💼', '...', 'Active Jobs', '...', true, 'kpi-open-jobs')}
-        ${kpi('👷', '...', 'Total Workers', '...', true, 'kpi-total-workers')}
-        ${kpi('₹', '...', 'Total Revenue', '...', true, 'kpi-total-revenue')}
-        ${kpi('👥', '...', 'Total Users', '...', true, 'kpi-total-users')}
+        ${kpi('💼', '...', 'Active Jobs', '...', true, 'kpi-open-jobs', "window._navigateToPage('jobs', { status: 'open' })")}
+        ${kpi('👷', '...', 'Registered Workers', '...', true, 'kpi-total-workers', "window._navigateToPage('users', { role: 'worker' })")}
+        ${kpi('₹', '...', 'Gross Revenue', '...', true, 'kpi-total-revenue', "window._navigateToPage('payments')")}
+        ${kpi('👥', '...', 'Total Users', '...', true, 'kpi-total-users', "window._navigateToPage('users')")}
+      </div>
+
+      <!-- Job Pipeline Distribution Bar -->
+      <div class="card" style="margin-bottom:22px;padding:18px 22px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+          <div>
+            <span style="font-size:14px;font-weight:800;color:#fff">Job Lifecycle Pipeline</span>
+            <span style="font-size:12px;color:var(--text-muted);margin-left:8px" id="pipelineTotalLabel">Loading...</span>
+          </div>
+          <div id="pipelineLegend" style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px"></div>
+        </div>
+        <div class="dist-bar" id="pipelineBar"></div>
       </div>
 
       <!-- Charts + Live Jobs -->
       <div class="dash-grid">
-        <!-- Weekly Activity -->
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Weekly Activity</div>
+              <div class="card-title">Platform Activity Trend</div>
               <div style="display:flex;gap:12px;font-size:12px;margin-top:4px;color:var(--text-muted)">
-                <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:2px;background:var(--primary)"></span> Jobs</span>
-                <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:2px;background:var(--accent)"></span> Revenue</span>
+                <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:2px;background:var(--primary)"></span> Jobs Posted</span>
+                <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:2px;background:var(--accent)"></span> Wage Volume (₹)</span>
               </div>
             </div>
-            <div style="text-align:right">
-              <div style="font-size:24px;font-weight:900;color:var(--primary)" id="total-users-k-header">...</div>
-              <div style="font-size:11px;color:var(--primary-dark);font-weight:700">Last 7 Days +14%</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <div class="pill-tabs" style="margin:0;padding:3px">
+                <button class="pill-tab active" data-days="7" style="padding:5px 10px;font-size:11.5px">7D</button>
+                <button class="pill-tab" data-days="14" style="padding:5px 10px;font-size:11.5px">14D</button>
+              </div>
+              <select class="filter-select" id="chartMetricSelect" style="padding:6px 10px;font-size:12px">
+                <option value="both">Jobs + Revenue</option>
+                <option value="jobs">Jobs Only</option>
+                <option value="revenue">Revenue Only</option>
+              </select>
             </div>
           </div>
           <div class="card-body">
-            <!-- Cached-at timestamp so admins know data freshness -->
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-              <div style="font-size:12px;color:var(--text-muted)">Last 7 days vs prior 7 days</div>
-              <div style="font-size:11px;color:var(--text-dim)" id="stats-cached-at"></div>
-            </div>
-            
             <div id="chartArea">
-              <div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-dim);font-size:12px">Loading…</div>
+              <div style="display:flex;align-items:center;justify-content:center;height:180px;color:var(--text-dim);font-size:12px">Loading chart...</div>
             </div>
-
-            <div style="display:flex;gap:8px;margin-top:8px">
-              ${DAYS.map(d => `<div style="flex:1;text-align:center;font-size:11px;color:var(--text-muted);font-weight:600">${d}</div>`).join('')}
-            </div>
+            <div id="chartLabelsRow" style="display:flex;gap:4px;margin-top:8px"></div>
           </div>
         </div>
 
-        <!-- Live Jobs -->
         <div class="card">
           <div class="card-header">
-            <div class="card-title">Live Jobs</div>
-            <button class="btn btn-outline btn-sm" onclick="document.querySelector('[data-page=jobs]').click()">View All Jobs →</button>
+            <div>
+              <div class="card-title">Active Jobs Queue</div>
+              <div class="card-sub">Click any job to inspect full lifecycle</div>
+            </div>
+            <button class="btn btn-outline btn-xs" onclick="window._navigateToPage('jobs')">View All →</button>
           </div>
           <div class="live-jobs-list" id="liveJobsList">
             <div class="table-loading"><div class="spinner"></div></div>
@@ -63,79 +84,93 @@ export async function loadStats(isSilent = false) {
       </div>
 
       <!-- Live Agricultural Geospatial Map -->
-      <div class="card" style="margin-bottom:20px">
-        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+      <div class="card" style="margin-bottom:22px">
+        <div class="card-header">
           <div>
             <div class="card-title" style="display:flex;align-items:center;gap:8px">
-              <span>🗺️</span> Live Agricultural Geospatial Map
+              <span>🗺️</span> Live Geospatial Field Map
             </div>
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">
-              Real-time distribution of active farm jobs, available workers &amp; agricultural machinery
-            </div>
+            <div class="card-sub" id="mapGpsStatus">Real-time GPS positions of active jobs, workers &amp; machinery</div>
           </div>
-          <div style="display:flex;gap:6px;align-items:center" id="mapFilters">
-            <button class="btn btn-sm btn-primary map-filter-btn" data-filter="all" onclick="window._filterAdminMap('all', this)">All</button>
-            <button class="btn btn-sm btn-outline map-filter-btn" data-filter="jobs" onclick="window._filterAdminMap('jobs', this)">🌾 Jobs</button>
-            <button class="btn btn-sm btn-outline map-filter-btn" data-filter="workers" onclick="window._filterAdminMap('workers', this)">👷 Workers</button>
-            <button class="btn btn-sm btn-outline map-filter-btn" data-filter="machinery" onclick="window._filterAdminMap('machinery', this)">🚜 Machinery</button>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" id="mapFilters">
+            <button class="btn btn-xs btn-primary map-filter-btn" data-filter="all" onclick="window._filterAdminMap('all', this)">All</button>
+            <button class="btn btn-xs btn-outline map-filter-btn" data-filter="jobs" onclick="window._filterAdminMap('jobs', this)">🌾 Jobs</button>
+            <button class="btn btn-xs btn-outline map-filter-btn" data-filter="workers" onclick="window._filterAdminMap('workers', this)">👷 Workers</button>
+            <button class="btn btn-xs btn-outline map-filter-btn" data-filter="machinery" onclick="window._filterAdminMap('machinery', this)">🚜 Machinery</button>
+            <button class="btn btn-xs btn-outline" onclick="window._fitAdminMap()">⌖ Fit</button>
           </div>
         </div>
-        <div class="card-body" style="padding:0;position:relative;border-radius:0 0 12px 12px;overflow:hidden">
-          <div id="adminGeoMap" style="height:360px;width:100%;background:var(--card-bg, #f3f4f6);z-index:1;"></div>
-          <div id="mapLegend" style="position:absolute;bottom:12px;right:12px;background:rgba(255,255,255,0.92);backdrop-filter:blur(4px);padding:6px 12px;border-radius:8px;font-size:11px;font-weight:600;display:flex;gap:12px;box-shadow:0 2px 8px rgba(0,0,0,0.15);z-index:999;color:#1e293b">
-            <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:#16a34a;display:inline-block"></span> Jobs</span>
-            <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:#2563eb;display:inline-block"></span> Workers</span>
-            <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:#d97706;display:inline-block"></span> Machinery</span>
+        <div class="card-body" style="padding:0;position:relative;border-radius:0 0 18px 18px;overflow:hidden">
+          <div id="adminGeoMap" style="height:370px;width:100%;background:var(--surface-solid);z-index:1;"></div>
+          <div id="mapLegend" style="position:absolute;bottom:12px;right:12px;background:rgba(7,17,13,0.9);backdrop-filter:blur(6px);padding:7px 14px;border-radius:10px;border:1px solid var(--glass-border-strong);font-size:11.5px;font-weight:700;display:flex;gap:14px;z-index:400;color:#f1f5f9">
+            <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:#10b981;display:inline-block"></span> Jobs</span>
+            <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:#3b82f6;display:inline-block"></span> Workers</span>
+            <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:#f59e0b;display:inline-block"></span> Machinery</span>
           </div>
         </div>
       </div>
 
-      <!-- Role breakdown + Recent stats -->
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px">
-        ${miniCard('🌾', 'var(--primary-light)', 'Farmers', '...', 'mini-farmers')}
-        ${miniCard('👷', '#EFF6FF', 'Workers', '...', 'mini-workers')}
-        ${miniCard('👑', '#F5F3FF', 'Leaders', '...', 'mini-leaders')}
+      <!-- Role breakdown (Clickable) -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:16px;margin-bottom:22px">
+        ${miniCard('🌾', 'rgba(16,185,129,0.14)', 'Farmers', '...', 'mini-farmers', "window._navigateToPage('users', { role: 'farmer' })")}
+        ${miniCard('👷', 'rgba(56,189,248,0.14)', 'Workers', '...', 'mini-workers', "window._navigateToPage('users', { role: 'worker' })")}
+        ${miniCard('👑', 'rgba(139,92,246,0.16)', 'Group Leaders', '...', 'mini-leaders', "window._navigateToPage('users', { role: 'leader' })")}
+        ${miniCard('🚜', 'rgba(245,158,11,0.14)', 'Machinery Owners', '...', 'mini-machinery', "window._navigateToPage('users', { role: 'machinery' })")}
       </div>
 
-      <!-- Recent Verifications placeholder -->
+      <!-- Recent Registrations -->
       <div class="card">
         <div class="card-header">
           <div>
             <div class="card-title">Recent Registrations</div>
+            <div class="card-sub">Latest users who joined DINASARI</div>
           </div>
-          <button class="btn btn-outline btn-sm" onclick="document.querySelector('[data-page=users]').click()">Review All →</button>
+          <button class="btn btn-outline btn-xs" onclick="window._navigateToPage('users')">Review All →</button>
         </div>
         <div class="table-scroll">
           <table>
             <thead><tr>
-              <th>User</th><th>Type</th><th>Village</th><th>Rating</th><th>Joined</th><th>Action</th>
+              <th>User</th><th>Role</th><th>Village</th><th>Rating</th><th>Joined</th><th>Action</th>
             </tr></thead>
             <tbody id="recentUsersBody"><tr><td colspan="6" class="table-loading"><div class="spinner"></div></td></tr></tbody>
           </table>
         </div>
       </div>
     `;
+
+    el.querySelector('#forceInvalidateBtn')?.addEventListener('click', async () => {
+      try {
+        await api.invalidateStats();
+        window.showToast('Stats cache refreshed from live DB');
+        loadStats(true);
+      } catch (e) { window.showToast(e.message, 'error'); }
+    });
+
+    el.querySelectorAll('[data-days]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        el.querySelectorAll('[data-days]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        chartDays = parseInt(btn.dataset.days, 10);
+        drawChart();
+      });
+    });
+
+    el.querySelector('#chartMetricSelect')?.addEventListener('change', (e) => {
+      chartMetric = e.target.value;
+      renderChartFromCache();
+    });
   }
 
-  // Load and update stats details asynchronously
   const statsPromise = api.getStats().then(data => {
     const u = data.users, j = data.jobs, p = data.payments, g = data.growth || {};
     const farmers = u.byRole?.farmer || 0;
     const workers = u.byRole?.worker || 0;
     const leaders = u.byRole?.leader || 0;
+    const machOwners = u.byRole?.machinery || 0;
     const openJobs = j.openJobs || 0;
     const revenue  = p.revenue || 0;
 
     const fmtPct = (v) => v === null ? 'New' : (v >= 0 ? `+${v}%` : `${v}%`);
-    const jobsPct    = fmtPct(g.jobs?.pctChange ?? null);
-    const workersPct = fmtPct(g.users?.pctChange ?? null);
-    const revPct     = fmtPct(g.revenue?.pctChange ?? null);
-    const usersPct   = fmtPct(g.users?.pctChange ?? null);
-    const jobsUp    = (g.jobs?.pctChange    ?? 0) >= 0;
-    const workersUp = (g.users?.pctChange   ?? 0) >= 0;
-    const revUp     = (g.revenue?.pctChange ?? 0) >= 0;
-    const usersUp   = (g.users?.pctChange   ?? 0) >= 0;
-
     const updateKpi = (idVal, idChange, value, change, up) => {
       const valEl = document.getElementById(idVal);
       const chgEl = document.getElementById(idChange);
@@ -146,52 +181,71 @@ export async function loadStats(isSilent = false) {
       }
     };
 
-    updateKpi('kpi-open-jobs', 'kpi-open-jobs-change', openJobs, jobsPct, jobsUp);
-    updateKpi('kpi-total-workers', 'kpi-total-workers-change', workers, workersPct, workersUp);
-    updateKpi('kpi-total-revenue', 'kpi-total-revenue-change', '₹' + revenue.toLocaleString('en-IN'), revPct, revUp);
-    updateKpi('kpi-total-users', 'kpi-total-users-change', u.total, usersPct, usersUp);
-
-    const tkHeader = document.getElementById('total-users-k-header');
-    if (tkHeader) tkHeader.textContent = `${(u.total/1000).toFixed(1)}k`;
+    updateKpi('kpi-open-jobs', 'kpi-open-jobs-change', openJobs, fmtPct(g.jobs?.pctChange ?? null), (g.jobs?.pctChange ?? 0) >= 0);
+    updateKpi('kpi-total-workers', 'kpi-total-workers-change', workers, fmtPct(g.users?.pctChange ?? null), (g.users?.pctChange ?? 0) >= 0);
+    updateKpi('kpi-total-revenue', 'kpi-total-revenue-change', '₹' + revenue.toLocaleString('en-IN'), fmtPct(g.revenue?.pctChange ?? null), (g.revenue?.pctChange ?? 0) >= 0);
+    updateKpi('kpi-total-users', 'kpi-total-users-change', u.total, fmtPct(g.users?.pctChange ?? null), (g.users?.pctChange ?? 0) >= 0);
 
     const statsCached = document.getElementById('stats-cached-at');
     if (statsCached) {
-      statsCached.textContent = data._cachedAt ? `Cached: ${new Date(data._cachedAt).toLocaleTimeString()}` : '';
+      statsCached.textContent = data._cachedAt ? `Updated ${new Date(data._cachedAt).toLocaleTimeString()}` : '';
     }
 
-    const mFarmers = document.getElementById('mini-farmers');
-    if (mFarmers) mFarmers.textContent = farmers;
-    const mWorkers = document.getElementById('mini-workers');
-    if (mWorkers) mWorkers.textContent = workers;
-    const mLeaders = document.getElementById('mini-leaders');
-    if (mLeaders) mLeaders.textContent = leaders;
+    const setTxt = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
+    setTxt('mini-farmers', farmers);
+    setTxt('mini-workers', workers);
+    setTxt('mini-leaders', leaders);
+    setTxt('mini-machinery', machOwners);
 
-    // Load live jobs
-    loadLiveJobs(j.byStatus);
+    renderPipeline(j.byStatus || {}, j.total || 0);
+    loadLiveJobs();
   }).catch(e => {
-    console.error('Failed to load stats details:', e);
     if (!isSilent) {
-      el.innerHTML = `<div class="table-empty">❌ Failed to load: ${e.message}</div>`;
+      el.innerHTML = `<div class="table-empty">❌ Failed to load dashboard: ${escapeHtml(e.message)}</div>`;
     }
   });
 
-  // Load recent users asynchronously
-  const usersPromise = loadRecentUsers();
-
-  // Draw chart asynchronously
-  const chartPromise = drawChart();
-
-  // Initialize Map asynchronously
-  const mapPromise = initAdminMap();
-
-  await Promise.all([statsPromise, usersPromise, chartPromise, mapPromise]);
+  await Promise.all([statsPromise, loadRecentUsers(), drawChart(), initAdminMap()]);
 }
 
-function kpi(icon, value, label, change, up, idPrefix = '') {
+function renderPipeline(byStatus, total) {
+  const bar = document.getElementById('pipelineBar');
+  const legend = document.getElementById('pipelineLegend');
+  const label = document.getElementById('pipelineTotalLabel');
+  if (!bar || !legend) return;
+
+  if (label) label.textContent = `${total} total jobs`;
+
+  const stages = [
+    { key: 'pending',     name: 'Pending',     color: '#38bdf8' },
+    { key: 'accepted',    name: 'Accepted',    color: '#f59e0b' },
+    { key: 'in_progress', name: 'In Progress', color: '#8b5cf6' },
+    { key: 'completed',   name: 'Completed',   color: '#10b981' },
+    { key: 'cancelled',   name: 'Cancelled',   color: '#ef4444' },
+  ];
+
+  const denom = total || 1;
+  bar.innerHTML = stages.map(s => {
+    const cnt = byStatus[s.key] || 0;
+    const pct = Math.round((cnt / denom) * 100);
+    if (cnt === 0) return '';
+    return `<div class="dist-seg" style="width:${Math.max(pct, 2)}%;background:${s.color}" title="${s.name}: ${cnt} (${pct}%)" onclick="window._navigateToPage('jobs', { status: '${s.key}' })"></div>`;
+  }).join('') || `<div style="width:100%;background:rgba(255,255,255,0.06)"></div>`;
+
+  legend.innerHTML = stages.map(s => {
+    const cnt = byStatus[s.key] || 0;
+    return `<span style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:var(--text-muted)" onclick="window._navigateToPage('jobs', { status: '${s.key}' })">
+      <span style="width:8px;height:8px;border-radius:50%;background:${s.color}"></span>
+      ${s.name}: <strong style="color:#fff">${cnt}</strong>
+    </span>`;
+  }).join('');
+}
+
+function kpi(icon, value, label, change, up, idPrefix = '', onClick = '') {
   const valAttr = idPrefix ? ` id="${idPrefix}"` : '';
   const chgAttr = idPrefix ? ` id="${idPrefix}-change"` : '';
   return `
-    <div class="stat-card">
+    <div class="stat-card ${onClick ? 'clickable' : ''}" ${onClick ? `onclick="${onClick}"` : ''}>
       <div class="stat-card-header">
         <div class="stat-icon">${icon}</div>
         <div class="stat-change ${up ? 'up' : 'down'}"${chgAttr}>${up ? '↑' : '↓'} ${change}</div>
@@ -201,244 +255,208 @@ function kpi(icon, value, label, change, up, idPrefix = '') {
     </div>`;
 }
 
-function miniCard(icon, bg, label, value, id = '') {
+function miniCard(icon, bg, label, value, id = '', onClick = '') {
   const valAttr = id ? ` id="${id}"` : '';
   return `
-    <div class="card" style="padding:18px;display:flex;align-items:center;gap:14px">
-      <div class="stat-icon" style="background:${bg};font-size:22px">${icon}</div>
+    <div class="stat-card ${onClick ? 'clickable' : ''}" style="padding:16px 18px;flex-direction:row;align-items:center;gap:14px" ${onClick ? `onclick="${onClick}"` : ''}>
+      <div class="stat-icon" style="background:${bg};font-size:20px">${icon}</div>
       <div>
-        <div style="font-size:24px;font-weight:900"${valAttr}>${value}</div>
-        <div style="font-size:13px;color:var(--text-muted);font-weight:500">${label}</div>
+        <div style="font-size:22px;font-weight:800;color:#fff"${valAttr}>${value}</div>
+        <div style="font-size:12px;color:var(--text-muted);font-weight:600">${label}</div>
       </div>
     </div>`;
 }
 
-// Helper: Generates premium SVG markup representing Job counts (vertical bars)
-// and Revenue trend (glowing curved line overlay).
 function generateSvgHtml(activity) {
   const maxJobs = Math.max(...activity.map(d => d.jobs), 1);
   const maxRevenue = Math.max(...activity.map(d => d.revenue), 1);
 
   const width = 700;
   const height = 180;
-  const paddingBottom = 20;
-  const paddingTop = 20;
+  const paddingBottom = 16;
+  const paddingTop = 18;
   const chartHeight = height - paddingTop - paddingBottom;
+  const stepX = width / Math.max(activity.length, 1);
 
-  let bars = "";
-  let linePoints = [];
-  let dots = "";
+  let bars = '';
+  const linePoints = [];
+  let dots = '';
 
   activity.forEach((d, i) => {
-    const x = i * 100 + 50;
-
-    // Jobs height
+    const x = i * stepX + stepX / 2;
     const jobsH = (d.jobs / maxJobs) * chartHeight;
     const jobsY = height - paddingBottom - jobsH;
-    
-    // Revenue height
     const revH = (d.revenue / maxRevenue) * chartHeight;
     const revY = height - paddingBottom - revH;
     linePoints.push({ x, y: revY });
 
-    const tooltip = `${d.label} | Jobs: ${d.jobs} | Revenue: ₹${d.revenue.toLocaleString('en-IN')}`;
+    const dataAttrs = `data-label="${escapeHtml(d.label)}" data-jobs="${d.jobs}" data-rev="${d.revenue}"`;
 
-    // Add bar
-    bars += `
-      <rect 
-        x="${x - 12}" 
-        y="${jobsY}" 
-        width="24" 
-        height="${Math.max(jobsH, 4)}" 
-        rx="6" 
-        fill="url(#jobsGradient)" 
-        class="chart-svg-bar ${d.isToday ? 'active' : ''}"
-        style="transition: all 0.3s;"
-      >
-        <title>${tooltip}</title>
-      </rect>
-    `;
+    if (chartMetric === 'both' || chartMetric === 'jobs') {
+      const barW = Math.min(26, stepX * 0.48);
+      bars += `
+        <rect ${dataAttrs}
+          x="${x - barW / 2}" y="${jobsY}" width="${barW}" height="${Math.max(jobsH, 4)}" rx="5"
+          fill="url(#jobsGradient)" class="chart-hover-target" style="cursor:pointer;transition:opacity 0.2s"
+        />`;
+    }
 
-    // Add dot
-    dots += `
-      <g class="chart-dot-group" style="cursor: pointer;">
-        <circle 
-          cx="${x}" 
-          cy="${revY}" 
-          r="6" 
-          fill="var(--accent)" 
-          stroke="#18181b" 
-          stroke-width="2.5" 
-          style="filter: drop-shadow(0 0 4px var(--accent-glow)); transition: r 0.2s;"
-          onmouseover="this.setAttribute('r', '8')"
-          onmouseout="this.setAttribute('r', '6')"
-        />
-        <title>${tooltip}</title>
-      </g>
-    `;
+    if (chartMetric === 'both' || chartMetric === 'revenue') {
+      dots += `
+        <circle ${dataAttrs}
+          cx="${x}" cy="${revY}" r="5.5" fill="var(--accent)" stroke="#07110d" stroke-width="2"
+          class="chart-hover-target" style="cursor:pointer"
+        />`;
+    }
   });
 
-  // Construct line path
-  let linePath = `M ${linePoints[0].x} ${linePoints[0].y}`;
-  for (let i = 1; i < linePoints.length; i++) {
-    linePath += ` L ${linePoints[i].x} ${linePoints[i].y}`;
+  let linePath = '';
+  let areaPath = '';
+  if ((chartMetric === 'both' || chartMetric === 'revenue') && linePoints.length > 0) {
+    linePath = `M ${linePoints[0].x} ${linePoints[0].y}`;
+    for (let i = 1; i < linePoints.length; i++) linePath += ` L ${linePoints[i].x} ${linePoints[i].y}`;
+    areaPath = `M ${linePoints[0].x} ${height - paddingBottom}`;
+    for (let i = 0; i < linePoints.length; i++) areaPath += ` L ${linePoints[i].x} ${linePoints[i].y}`;
+    areaPath += ` L ${linePoints[linePoints.length - 1].x} ${height - paddingBottom} Z`;
   }
-
-  // Construct area path (fill below the line)
-  let areaPath = `M ${linePoints[0].x} ${height - paddingBottom}`;
-  for (let i = 0; i < linePoints.length; i++) {
-    areaPath += ` L ${linePoints[i].x} ${linePoints[i].y}`;
-  }
-  areaPath += ` L ${linePoints[linePoints.length - 1].x} ${height - paddingBottom} Z`;
 
   return `
-    <svg width="100%" height="100%" viewBox="0 0 700 180" style="overflow: visible;">
+    <div class="chart-tooltip" id="chartTooltip"></div>
+    <svg width="100%" height="180" viewBox="0 0 700 180" preserveAspectRatio="none" style="overflow: visible;">
       <defs>
         <linearGradient id="jobsGradient" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="var(--primary)" />
-          <stop offset="100%" stop-color="var(--primary-glow)" stop-opacity="0.1" />
+          <stop offset="100%" stop-color="var(--primary)" stop-opacity="0.18" />
         </linearGradient>
         <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.2" />
+          <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22" />
           <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
         </linearGradient>
       </defs>
-      
-      <!-- Background Grid Lines -->
-      <line x1="20" y1="${height - paddingBottom}" x2="680" y2="${height - paddingBottom}" stroke="var(--glass-border)" stroke-width="1.5" />
-      <line x1="20" y1="${height - paddingBottom - chartHeight / 2}" x2="680" y2="${height - paddingBottom - chartHeight / 2}" stroke="var(--glass-border)" stroke-width="1" stroke-dasharray="4" />
-      <line x1="20" y1="${paddingTop}" x2="680" y2="${paddingTop}" stroke="var(--glass-border)" stroke-width="1" stroke-dasharray="4" />
-
-      <!-- Jobs Bars -->
+      <line x1="12" y1="${height - paddingBottom}" x2="688" y2="${height - paddingBottom}" stroke="var(--glass-border)" stroke-width="1.5" />
+      <line x1="12" y1="${height - paddingBottom - chartHeight / 2}" x2="688" y2="${height - paddingBottom - chartHeight / 2}" stroke="var(--glass-border)" stroke-width="1" stroke-dasharray="4" />
+      <line x1="12" y1="${paddingTop}" x2="688" y2="${paddingTop}" stroke="var(--glass-border)" stroke-width="1" stroke-dasharray="4" />
       ${bars}
-      
-      <!-- Revenue Area Fill -->
-      <path d="${areaPath}" fill="url(#areaGradient)" />
-      
-      <!-- Revenue Line -->
-      <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0 2px 6px var(--accent-glow));" />
-      
-      <!-- Revenue Dots -->
+      ${areaPath ? `<path d="${areaPath}" fill="url(#areaGradient)" />` : ''}
+      ${linePath ? `<path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
       ${dots}
     </svg>
   `;
 }
 
-// FIX #6: Real chart — fetches actual daily job counts from /stats/activity.
-// Displays Jobs count as vertical bars and Revenue trend as a line overlay.
+function renderChartFromCache() {
+  const area = document.getElementById('chartArea');
+  const labelsRow = document.getElementById('chartLabelsRow');
+  if (!area || !lastActivityData.length) return;
+  area.innerHTML = generateSvgHtml(lastActivityData);
+  if (labelsRow) {
+    labelsRow.innerHTML = lastActivityData.map(d =>
+      `<div style="flex:1;text-align:center;font-size:11px;color:${d.isToday ? 'var(--primary-dark)' : 'var(--text-muted)'};font-weight:${d.isToday ? '800' : '600'}">${escapeHtml(d.label)}</div>`
+    ).join('');
+  }
+
+  const tooltip = document.getElementById('chartTooltip');
+  area.querySelectorAll('.chart-hover-target').forEach(el => {
+    el.addEventListener('mouseenter', (e) => {
+      if (!tooltip) return;
+      const lbl = el.getAttribute('data-label');
+      const jobs = el.getAttribute('data-jobs');
+      const rev = Number(el.getAttribute('data-rev') || 0).toLocaleString('en-IN');
+      tooltip.innerHTML = `<strong>${lbl}</strong> · ${jobs} job(s) · <span style="color:var(--accent)">₹${rev}</span>`;
+      tooltip.style.display = 'block';
+    });
+    el.addEventListener('mousemove', (e) => {
+      if (!tooltip) return;
+      const rect = area.getBoundingClientRect();
+      tooltip.style.left = `${Math.min(e.clientX - rect.left + 12, rect.width - 170)}px`;
+      tooltip.style.top = `${Math.max(e.clientY - rect.top - 38, 4)}px`;
+    });
+    el.addEventListener('mouseleave', () => {
+      if (tooltip) tooltip.style.display = 'none';
+    });
+  });
+}
+
+window._retryActivityChart = () => drawChart();
 async function drawChart() {
   const area = document.getElementById('chartArea');
   if (!area) return;
-
-  // Show a subtle loading state while fetching
-  area.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-dim);font-size:12px">Loading…</div>';
-
+  area.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:180px;color:var(--text-dim);font-size:12px">Loading chart...</div>';
   try {
-    const { activity } = await api.getActivity(7);
-    area.innerHTML = generateSvgHtml(activity);
-  } catch {
-    // Fallback to placeholder data if the activity endpoint is unavailable
-    const fallbackActivity = [];
-    const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const heightsJobs = [40, 60, 45, 80, 65, 100, 75];
-    const heightsRev = [30, 50, 70, 40, 80, 90, 60];
-    
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
-      const dow = d.getDay();
-      fallbackActivity.push({
-        label: DAY_LABELS[dow],
-        jobs: heightsJobs[6 - i],
-        revenue: heightsRev[6 - i] * 500, // scaled revenue placeholder
-        isToday: i === 0,
-      });
-    }
-    area.innerHTML = generateSvgHtml(fallbackActivity);
+    const { activity } = await api.getActivity(chartDays);
+    lastActivityData = activity || [];
+    renderChartFromCache();
+  } catch (err) {
+    area.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:180px;gap:10px;color:var(--text-dim);font-size:12px">
+      <span>⚠️ Could not load live activity chart (${escapeHtml(err?.message || 'Network error')})</span>
+      <button class="btn btn-outline btn-xs" onclick="window._retryActivityChart()">↻ Retry</button>
+    </div>`;
   }
 }
 
-async function loadLiveJobs(byStatus) {
+async function loadLiveJobs() {
   try {
-    const data = await api.getJobs('?status=open');
-    const jobs = (data.jobs || []).slice(0, 5);
+    const data = await api.getJobs('?status=open&limit=6');
+    const jobs = data.jobs || [];
     const icons = ['🌾','💧','🌿','🚜','🌽'];
     document.getElementById('liveJobsList').innerHTML = jobs.length
       ? jobs.map((j, i) => `
-          <div class="live-job-item">
+          <div class="live-job-item" onclick="window._inspectJob('${j.id}')">
             <div class="live-job-icon">${icons[i % icons.length]}</div>
             <div class="live-job-info">
-              <div class="live-job-title" style="${j.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${j.id ? `window._inspectJob('${j.id}')` : ''}">${j.workType}</div>
-              <div class="live-job-sub">${j.farmer?.village || '—'} • ${j.workersNeeded} slots</div>
+              <div class="live-job-title">${escapeHtml(j.workType)} · ₹${j.payPerDay}/day</div>
+              <div class="live-job-sub">${escapeHtml(j.farmer?.village || '—')} • ${j.workersNeeded} worker(s)</div>
             </div>
-            <span class="live-job-badge ${j.status === 'open' ? 'active' : 'filled'}">${j.status === 'open' ? 'Active' : 'Filled'}</span>
+            <span class="live-job-badge ${j.status === 'pending' ? 'active' : 'filled'}">${escapeHtml(j.status)}</span>
           </div>`).join('')
-      : '<div class="table-empty" style="padding:24px">No open jobs</div>';
+      : '<div class="table-empty" style="padding:28px">No active jobs right now</div>';
   } catch {}
 }
 
 async function loadRecentUsers() {
   try {
-    const data = await api.getUsers();
-    const users = (data.users || []).slice(0, 5);
+    const data = await api.getUsers('?limit=6');
+    const users = data.users || [];
     const roleBadge = r => r === 'farmer' ? 'badge-blue' : r === 'leader' ? 'badge-purple' : 'badge-yellow';
     document.getElementById('recentUsersBody').innerHTML = users.map(u => `
-      <tr class="verif-row">
+      <tr>
         <td>
           <div class="user-cell">
-            <div class="avatar" style="background:${avatarColor(u.name)}">${initials(u.name)}</div>
-            <div><div class="user-cell-name" style="${u.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${u.id ? `window._inspectUser('${u.id}')` : ''}">${u.name||'—'}</div><div class="user-cell-id">${u.phone}</div></div>
+            <div class="avatar" style="background:${avatarColor(u.name || '')}">${initials(u.name || '')}</div>
+            <div>
+              <div class="user-cell-name" style="cursor:pointer;text-decoration:underline" onclick="window._inspectUser('${u.id}')">${escapeHtml(u.name) || '—'}</div>
+              <div class="user-cell-id">${escapeHtml(u.phone)}</div>
+            </div>
           </div>
         </td>
-        <td><span class="badge ${roleBadge(u.role)}">${u.role}</span></td>
-        <td>${u.village||'—'}</td>
-        <td>${u.ratingAvg ? '★ '+Number(u.ratingAvg).toFixed(1) : '—'}</td>
-        <td style="color:var(--text-muted);font-size:13px">${new Date(u.createdAt).toLocaleDateString()}</td>
+        <td><span class="badge ${roleBadge(u.role)}">${escapeHtml(u.role || '—')}</span></td>
+        <td>${escapeHtml(u.village) || '—'}</td>
+        <td>${u.ratingAvg ? '★ ' + Number(u.ratingAvg).toFixed(1) : '—'}</td>
+        <td style="color:var(--text-muted);font-size:12.5px">${new Date(u.createdAt).toLocaleDateString()}</td>
         <td><button class="verif-action" onclick="window._editUser('${u.id}')">Review</button></td>
-      </tr>`).join('');
+      </tr>`).join('') || `<tr><td colspan="6" class="table-empty">No recent registrations.</td></tr>`;
   } catch {}
 }
 
 export function initials(name = '') {
-  const parts = name.trim().split(' ');
-  return parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : (name[0]||'?').toUpperCase();
+  const parts = name.trim().split(' ').filter(Boolean);
+  return parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : (name[0] || '?').toUpperCase();
 }
 
 export function avatarColor(name = '') {
-  const colors = ['#22C55E','#3B82F6','#8B5CF6','#F59E0B','#EF4444','#06B6D4','#EC4899'];
+  const colors = ['#10b981','#3b82f6','#8b5cf6','#f59e0b','#ef4444','#06b6d4','#ec4899'];
   let hash = 0;
   for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) & 0xffffffff;
   return colors[Math.abs(hash) % colors.length];
 }
 
-const DISTRICT_CENTERS = [
-  { lat: 16.3067, lng: 80.4365, name: 'Guntur' },
-  { lat: 16.5062, lng: 80.6480, name: 'Vijayawada' },
-  { lat: 16.7107, lng: 81.0952, name: 'Eluru' },
-  { lat: 16.2437, lng: 80.6400, name: 'Tenali' },
-  { lat: 17.2473, lng: 80.1514, name: 'Khammam' },
-  { lat: 17.9689, lng: 79.5941, name: 'Warangal' },
-  { lat: 15.8281, lng: 78.0373, name: 'Kurnool' },
-  { lat: 14.4426, lng: 79.9865, name: 'Nellore' },
-  { lat: 17.0005, lng: 81.8040, name: 'Rajahmundry' },
-  { lat: 16.9891, lng: 82.2475, name: 'Kakinada' },
-  { lat: 17.0577, lng: 79.2684, name: 'Nalgonda' },
-];
-
-function getCoordsForEntity(id, lat, lng, index = 0) {
+function getRealCoords(lat, lng) {
   const pLat = parseFloat(lat);
   const pLng = parseFloat(lng);
-  if (!isNaN(pLat) && !isNaN(pLng) && pLat !== 0 && pLng !== 0) {
+  if (Number.isFinite(pLat) && Number.isFinite(pLng) && pLat !== 0 && pLng !== 0) {
     return [pLat, pLng];
   }
-  let hash = 0;
-  const str = String(id || index);
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash * 31 + str.charCodeAt(i)) & 0xffffffff;
-  }
-  const hub = DISTRICT_CENTERS[Math.abs(hash) % DISTRICT_CENTERS.length];
-  const offsetLat = (((Math.abs(hash * 7) % 1000) / 1000) - 0.5) * 0.08;
-  const offsetLng = (((Math.abs(hash * 13) % 1000) / 1000) - 0.5) * 0.08;
-  return [hub.lat + offsetLat, hub.lng + offsetLng];
+  return null;
 }
 
 async function initAdminMap() {
@@ -446,154 +464,153 @@ async function initAdminMap() {
   if (!mapContainer || typeof window.L === 'undefined') return;
 
   if (window._adminLeafletMap) {
-    try {
-      window._adminLeafletMap.remove();
-    } catch (_) {}
+    try { window._adminLeafletMap.remove(); } catch (_) {}
     window._adminLeafletMap = null;
   }
 
   try {
     const map = window.L.map('adminGeoMap', {
-      center: [16.5062, 80.6480], // Central Amaravati / Vijayawada
+      center: [16.5062, 80.6480],
       zoom: 8,
       zoomControl: true,
       attributionControl: true
     });
     window._adminLeafletMap = map;
 
-    window.L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    window.L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
       maxZoom: 19,
       subdomains: 'abcd',
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'
+      attribution: '© OpenStreetMap © CARTO'
     }).addTo(map);
 
     const jobLayer = window.L.layerGroup().addTo(map);
     const workerLayer = window.L.layerGroup().addTo(map);
     const machineryLayer = window.L.layerGroup().addTo(map);
-
     window._adminMapLayers = { jobLayer, workerLayer, machineryLayer };
 
     const [jData, uData, mData] = await Promise.all([
-      api.getJobs('?limit=50').catch(() => ({ jobs: [] })),
-      api.getUsers('?limit=50').catch(() => ({ users: [] })),
-      api.getMachinery('?limit=50').catch(() => ({ machinery: [] }))
+      api.getJobs('?limit=100').catch(() => ({ jobs: [] })),
+      api.getUsers('?limit=100').catch(() => ({ users: [] })),
+      api.getMachinery('?limit=100').catch(() => ({ machinery: [] }))
     ]);
 
     const jobs = jData.jobs || [];
     const users = (uData.users || []).filter(u => u.role === 'worker');
     const machinery = mData.machinery || [];
 
-    // 1. Plot Jobs (Green Pin)
-    jobs.forEach((job, idx) => {
-      const coords = getCoordsForEntity(job.id, job.latitude, job.longitude, idx);
+    let plottedJobs = 0, plottedWorkers = 0, plottedMachinery = 0;
+    const allCoords = [];
+
+    jobs.forEach((job) => {
+      const coords = getRealCoords(job.farmLatitude ?? job.latitude, job.farmLongitude ?? job.longitude);
+      if (!coords) return;
+      plottedJobs++;
+      allCoords.push(coords);
       const icon = window.L.divIcon({
         className: 'map-custom-marker',
-        html: `<div style="background:#16a34a;color:white;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 3px 8px rgba(0,0,0,0.3);border:2px solid white;cursor:pointer">🌾</div>`,
-        iconSize: [30, 30],
-        iconAnchor: [15, 15]
+        html: `<div style="background:#10b981;color:#042217;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,0.4);border:2px solid #fff;cursor:pointer">🌾</div>`,
+        iconSize: [30, 30], iconAnchor: [15, 15]
       });
       const marker = window.L.marker(coords, { icon });
-      marker.bindPopup(`
-        <div style="font-family:Inter,sans-serif;font-size:12px;padding:4px">
-          <div style="font-weight:800;font-size:14px;color:#16a34a;margin-bottom:4px">🌾 ${job.workType}</div>
-          <div><strong>Farmer:</strong> ${job.farmer?.name || '—'} (${job.farmer?.phone || '—'})</div>
-          <div><strong>Daily Wage:</strong> ₹${job.payPerDay || 0}/day</div>
-          <div><strong>Workers Needed:</strong> ${job.workersNeeded || 1} slots</div>
-          <div><strong>Village:</strong> ${job.farmer?.village || '—'}</div>
-          <button onclick="window._inspectJob('${job.id}')" style="margin-top:8px;width:100%;padding:6px;background:#16a34a;color:white;border:none;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer">View Job Details</button>
-        </div>
-      `);
+      marker.bindPopup(`<div style="font-family:Plus Jakarta Sans,sans-serif;font-size:12px;padding:4px">
+        <div style="font-weight:800;font-size:13.5px;color:#059669;margin-bottom:4px">🌾 ${escapeHtml(job.workType)}</div>
+        <div><strong>Farmer:</strong> ${escapeHtml(job.farmer?.name || '—')}</div>
+        <div><strong>Wage:</strong> ₹${job.payPerDay || 0}/day · ${job.workersNeeded || 1} workers</div>
+        <button onclick="window._inspectJob('${job.id}')" style="margin-top:8px;width:100%;padding:6px;background:#059669;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer">Inspect Job</button>
+      </div>`);
       jobLayer.addLayer(marker);
     });
 
-    // 2. Plot Workers (Blue Pin)
-    users.forEach((worker, idx) => {
-      const coords = getCoordsForEntity(worker.id, worker.latitude, worker.longitude, idx + 100);
+    users.forEach((worker) => {
+      const coords = getRealCoords(worker.location?.latitude ?? worker.latitude, worker.location?.longitude ?? worker.longitude);
+      if (!coords) return;
+      plottedWorkers++;
+      allCoords.push(coords);
       const icon = window.L.divIcon({
         className: 'map-custom-marker',
-        html: `<div style="background:#2563eb;color:white;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 3px 8px rgba(0,0,0,0.3);border:2px solid white;cursor:pointer">👷</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14]
+        html: `<div style="background:#3b82f6;color:#fff;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 3px 10px rgba(0,0,0,0.4);border:2px solid #fff;cursor:pointer">👷</div>`,
+        iconSize: [28, 28], iconAnchor: [14, 14]
       });
       const marker = window.L.marker(coords, { icon });
-      marker.bindPopup(`
-        <div style="font-family:Inter,sans-serif;font-size:12px;padding:4px">
-          <div style="font-weight:800;font-size:14px;color:#2563eb;margin-bottom:4px">👷 ${worker.name || 'Worker'}</div>
-          <div><strong>Phone:</strong> ${worker.phone}</div>
-          <div><strong>Village:</strong> ${worker.village || '—'}</div>
-          <div><strong>Rating:</strong> ★ ${worker.ratingAvg ? Number(worker.ratingAvg).toFixed(1) : 'New'}</div>
-          <button onclick="window._inspectUser('${worker.id}')" style="margin-top:8px;width:100%;padding:6px;background:#2563eb;color:white;border:none;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer">Inspect Profile</button>
-        </div>
-      `);
+      marker.bindPopup(`<div style="font-family:Plus Jakarta Sans,sans-serif;font-size:12px;padding:4px">
+        <div style="font-weight:800;font-size:13.5px;color:#2563eb;margin-bottom:4px">👷 ${escapeHtml(worker.name || 'Worker')}</div>
+        <div><strong>Phone:</strong> ${escapeHtml(worker.phone)}</div>
+        <div><strong>Village:</strong> ${escapeHtml(worker.village || '—')}</div>
+        <button onclick="window._inspectUser('${worker.id}')" style="margin-top:8px;width:100%;padding:6px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer">Inspect Worker</button>
+      </div>`);
       workerLayer.addLayer(marker);
     });
 
-    // 3. Plot Machinery (Orange Pin)
-    machinery.forEach((mach, idx) => {
-      const coords = getCoordsForEntity(mach.id, mach.latitude, mach.longitude, idx + 200);
+    machinery.forEach((mach) => {
+      const coords = getRealCoords(mach.latitude, mach.longitude);
+      if (!coords) return;
+      plottedMachinery++;
+      allCoords.push(coords);
       const icon = window.L.divIcon({
         className: 'map-custom-marker',
-        html: `<div style="background:#d97706;color:white;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 3px 8px rgba(0,0,0,0.3);border:2px solid white;cursor:pointer">🚜</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14]
+        html: `<div style="background:#f59e0b;color:#1f1300;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 3px 10px rgba(0,0,0,0.4);border:2px solid #fff;cursor:pointer">🚜</div>`,
+        iconSize: [28, 28], iconAnchor: [14, 14]
       });
       const marker = window.L.marker(coords, { icon });
-      marker.bindPopup(`
-        <div style="font-family:Inter,sans-serif;font-size:12px;padding:4px">
-          <div style="font-weight:800;font-size:14px;color:#d97706;margin-bottom:4px">🚜 ${mach.name}</div>
-          <div><strong>Type:</strong> ${mach.type || 'Tractor'}</div>
-          <div><strong>Rate:</strong> ₹${mach.pricePerHour || 0}/hour</div>
-          <div><strong>Owner:</strong> ${mach.owner?.name || 'Owner'} (${mach.owner?.phone || '—'})</div>
-          <div><strong>Village:</strong> ${mach.village || '—'}</div>
-          <button onclick="window._cpNavigate('machinery')" style="margin-top:8px;width:100%;padding:6px;background:#d97706;color:white;border:none;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer">View Machinery</button>
-        </div>
-      `);
+      marker.bindPopup(`<div style="font-family:Plus Jakarta Sans,sans-serif;font-size:12px;padding:4px">
+        <div style="font-weight:800;font-size:13.5px;color:#d97706;margin-bottom:4px">🚜 ${escapeHtml(mach.name)}</div>
+        <div><strong>Type:</strong> ${escapeHtml(mach.type || 'Tractor')} · ₹${mach.pricePerHour || 0}/hr</div>
+        <div><strong>Owner:</strong> ${escapeHtml(mach.owner?.name || 'Owner')}</div>
+        <button onclick="window._cpNavigate('machinery')" style="margin-top:8px;width:100%;padding:6px;background:#d97706;color:#fff;border:none;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer">Open Machinery</button>
+      </div>`);
       machineryLayer.addLayer(marker);
     });
 
-    // Update filter counts
-    const allBtn = document.querySelector('.map-filter-btn[data-filter=all]');
-    if (allBtn) allBtn.textContent = `All (${jobs.length + users.length + machinery.length})`;
-    const jobsBtn = document.querySelector('.map-filter-btn[data-filter=jobs]');
-    if (jobsBtn) jobsBtn.textContent = `🌾 Jobs (${jobs.length})`;
-    const workersBtn = document.querySelector('.map-filter-btn[data-filter=workers]');
-    if (workersBtn) workersBtn.textContent = `👷 Workers (${users.length})`;
-    const machBtn = document.querySelector('.map-filter-btn[data-filter=machinery]');
-    if (machBtn) machBtn.textContent = `🚜 Machinery (${machinery.length})`;
+    window._adminAllMapCoords = allCoords;
+
+    const totalPlotted = plottedJobs + plottedWorkers + plottedMachinery;
+    const totalEntities = jobs.length + users.length + machinery.length;
+    const statusEl = document.getElementById('mapGpsStatus');
+    if (statusEl) {
+      statusEl.textContent = `${totalPlotted} entities with live GPS plotted (${Math.max(0, totalEntities - totalPlotted)} without GPS coordinates)`;
+    }
+
+    const setBtn = (f, txt) => {
+      const b = document.querySelector(`.map-filter-btn[data-filter=${f}]`);
+      if (b) b.textContent = txt;
+    };
+    setBtn('all', `All (${totalPlotted})`);
+    setBtn('jobs', `🌾 Jobs (${plottedJobs})`);
+    setBtn('workers', `👷 Workers (${plottedWorkers})`);
+    setBtn('machinery', `🚜 Machinery (${plottedMachinery})`);
 
     setTimeout(() => {
-      if (window._adminLeafletMap) window._adminLeafletMap.invalidateSize();
-    }, 200);
+      if (!window._adminLeafletMap || window._adminLeafletMap !== map) return;
+      if (mapContainer.offsetParent === null) return;
+      try {
+        map.invalidateSize();
+        if (allCoords.length > 0) map.fitBounds(allCoords, { padding: [30, 30], maxZoom: 13 });
+      } catch (_) {}
+    }, 180);
   } catch (err) {
     console.error('Error rendering Leaflet map:', err);
   }
 }
+
+window._fitAdminMap = () => {
+  if (window._adminLeafletMap && window._adminAllMapCoords?.length > 0) {
+    window._adminLeafletMap.fitBounds(window._adminAllMapCoords, { padding: [30, 30], maxZoom: 13 });
+  }
+};
 
 window._filterAdminMap = (filterType, btnEl) => {
   if (!window._adminLeafletMap || !window._adminMapLayers) return;
   const { jobLayer, workerLayer, machineryLayer } = window._adminMapLayers;
   const map = window._adminLeafletMap;
 
-  document.querySelectorAll('.map-filter-btn').forEach(b => {
-    b.className = 'btn btn-sm btn-outline map-filter-btn';
-  });
-  if (btnEl) btnEl.className = 'btn btn-sm btn-primary map-filter-btn';
+  document.querySelectorAll('.map-filter-btn').forEach(b => { b.className = 'btn btn-xs btn-outline map-filter-btn'; });
+  if (btnEl) btnEl.className = 'btn btn-xs btn-primary map-filter-btn';
 
-  if (filterType === 'all') {
-    if (!map.hasLayer(jobLayer)) map.addLayer(jobLayer);
-    if (!map.hasLayer(workerLayer)) map.addLayer(workerLayer);
-    if (!map.hasLayer(machineryLayer)) map.addLayer(machineryLayer);
-  } else if (filterType === 'jobs') {
-    if (!map.hasLayer(jobLayer)) map.addLayer(jobLayer);
-    if (map.hasLayer(workerLayer)) map.removeLayer(workerLayer);
-    if (map.hasLayer(machineryLayer)) map.removeLayer(machineryLayer);
-  } else if (filterType === 'workers') {
-    if (map.hasLayer(jobLayer)) map.removeLayer(jobLayer);
-    if (!map.hasLayer(workerLayer)) map.addLayer(workerLayer);
-    if (map.hasLayer(machineryLayer)) map.removeLayer(machineryLayer);
-  } else if (filterType === 'machinery') {
-    if (map.hasLayer(jobLayer)) map.removeLayer(jobLayer);
-    if (map.hasLayer(workerLayer)) map.removeLayer(workerLayer);
-    if (!map.hasLayer(machineryLayer)) map.addLayer(machineryLayer);
-  }
+  const show = (layer, yes) => {
+    if (yes && !map.hasLayer(layer)) map.addLayer(layer);
+    if (!yes && map.hasLayer(layer)) map.removeLayer(layer);
+  };
+  show(jobLayer, filterType === 'all' || filterType === 'jobs');
+  show(workerLayer, filterType === 'all' || filterType === 'workers');
+  show(machineryLayer, filterType === 'all' || filterType === 'machinery');
 };

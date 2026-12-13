@@ -41,22 +41,19 @@ Safety is our top priority. We strive to provide a secure environment.
   contactUs: `CONTACT US
 For inquiries, help, or grievance reports, reach out to us.
 
-1. REGISTERED OFFICE ADDRESS
-Edhigo Pani Technologies Private Limited,
-No. 45, 2nd Main Road, Jayanagar 3rd Block,
-Bengaluru, Karnataka - 560011, India.
+1. REGISTERED PLATFORM
+Edhigo Pani Technologies Private Limited (Dinasari)
+Website: https://www.dinasari.co.in
 
 2. CUSTOMER SUPPORT
-• Email: support@dinasari.in
-• Helpline: +91 80 1234 5678 (Mon-Sat, 9 AM - 6 PM)
-• WhatsApp Support: +91 98765 43210
+• Support Email: support@dinasari.co.in
+• In-App Dispute & Help Desk: Use the Dispute Center inside any active or completed job.
 
 3. GRIEVANCE REDRESSAL (IT RULES COMPLIANCE)
 Designated Grievance Officer:
-• Name: Mr. Rajendra Prasad
-• Designation: Grievance Officer
-• Email: grievance@dinasari.in
-• Address: (Same as office address above)
+• Designation: Grievance & Data Protection Officer
+• Email: grievance@dinasari.co.in
+• Website: https://www.dinasari.co.in/privacy
 *Acknowledgment within 24 hours, resolution within 15 days.`,
 
   faqs: `FREQUENTLY ASKED QUESTIONS (FAQs)
@@ -101,8 +98,8 @@ Farmers must pay workers promptly. Dinasari reserves the right to charge platfor
 The app is provided 'as is'. We are not liable for crop yield failures, farm hazards, or wage defaults between parties.
 
 7. GRIEVANCE REDRESSAL
-Grievance Officer: Mr. Rajendra Prasad
-Email: grievance@dinasari.in
+Grievance Officer: Grievance & Data Protection Desk
+Email: grievance@dinasari.co.in
 Acknowledgment: 24 Hours | Resolution: 15 Days.`,
 
   privacyPolicy: `PRIVACY POLICY (DPDP ACT 2023 COMPLIANT)
@@ -129,7 +126,7 @@ Data is processed to match jobs, confirm QR attendance, send OTPs via SMS, and r
 Data is kept as long as your account is active. We use industry-standard HTTPS, JWT, and encrypted databases to protect your data.
 
 5. GRIEVANCE / DATA PROTECTION OFFICER
-Contact: grievance@dinasari.in`,
+Contact: grievance@dinasari.co.in`,
 
   cookiePolicy: `COOKIE & LOCAL STORAGE POLICY
 Last Updated: July 2026

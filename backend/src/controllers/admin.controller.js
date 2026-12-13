@@ -1,5 +1,7 @@
 const prisma = require('../config/database');
 const { JobStatus, PaymentStatus } = require('../config/enums'); // D1
+const { sendPush } = require('../services/pushNotification');
+const { invalidateSettingsCache } = require('../services/settingsHelper');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DDIA: Separate OLAP (analytical) reads from OLTP (transactional) writes.
@@ -193,22 +195,29 @@ const getActivity = async (req, res, next) => {
 // ─── GET /api/admin/users ───
 const getUsers = async (req, res, next) => {
   try {
-    const { role, search, page = 1, limit = 50 } = req.query;
+    const { role, status, search, page = 1, limit = 50 } = req.query;
     // SEC-9 FIX: Cap page size at 100 to prevent full-table data dumps
     const take = Math.min(parseInt(limit) || 50, 100);
     const skip = (Math.max(parseInt(page), 1) - 1) * take;
 
     const where = {};
     if (role) where.role = role;
+    if (status === 'active') {
+      where.status = { not: 'suspended' };
+    } else if (status) {
+      where.status = status;
+    }
     if (search) {
       where.OR = [
-        { name: { contains: search } },
-        { phone: { contains: search } },
-        { village: { contains: search } },
+        { name: { contains: search, mode: 'insensitive' } },
+        { phone: { contains: search, mode: 'insensitive' } },
+        { village: { contains: search, mode: 'insensitive' } },
       ];
     }
-    // S4: Exclude soft-deleted users from the default listing
-    where.deletedAt = null;
+    // S4: Exclude soft-deleted users from the default listing (unless viewing suspended)
+    if (status !== 'suspended') {
+      where.deletedAt = null;
+    }
     const [users, total] = await Promise.all([
       prisma.user.findMany({
         where,
@@ -218,6 +227,7 @@ const getUsers = async (req, res, next) => {
           ratingAvg: true, ratingCount: true, createdAt: true,
           landAcres: true, photoUrl: true, age: true, gender: true,
           experience: true, avatarIcon: true, skills: true,
+          location: { select: { latitude: true, longitude: true } },
           animals: { select: { type: true, count: true } },
           _count: { select: { jobsPosted: true, attendances: true } },
         },
@@ -228,6 +238,28 @@ const getUsers = async (req, res, next) => {
       prisma.user.count({ where }),
     ]);
     res.json({ users, count: users.length, total, page: parseInt(page), pages: Math.ceil(total / take) });
+  } catch (err) { next(err); }
+};
+
+// ─── GET /api/admin/users/:id ───
+const getUserById = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true, phone: true, name: true, role: true,
+        language: true, village: true, status: true,
+        ratingAvg: true, ratingCount: true, createdAt: true,
+        landAcres: true, photoUrl: true, age: true, gender: true,
+        experience: true, avatarIcon: true, skills: true,
+        location: { select: { latitude: true, longitude: true } },
+        animals: { select: { type: true, count: true } },
+        _count: { select: { jobsPosted: true, attendances: true } },
+      },
+    });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ user });
   } catch (err) { next(err); }
 };
 
@@ -332,7 +364,7 @@ const suspendUser = async (req, res, next) => {
 // DDIA: Bounded with server-side pagination.
 const getJobs = async (req, res, next) => {
   try {
-    const { status, workType } = req.query;
+    const { status, workType, search } = req.query;
     const { take, skip, page } = getPagination(req.query);
 
     const where = {};
@@ -344,7 +376,16 @@ const getJobs = async (req, res, next) => {
     } else if (status) {
       where.status = status;
     }
-    if (workType) where.workType = workType;
+    if (workType) where.workType = { contains: workType, mode: 'insensitive' };
+    if (search) {
+      where.OR = [
+        { workType: { contains: search, mode: 'insensitive' } },
+        { farmAddress: { contains: search, mode: 'insensitive' } },
+        { farmer: { name: { contains: search, mode: 'insensitive' } } },
+        { farmer: { phone: { contains: search, mode: 'insensitive' } } },
+        { farmer: { village: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
 
     const [jobs, total] = await Promise.all([
       prisma.job.findMany({
@@ -360,6 +401,22 @@ const getJobs = async (req, res, next) => {
       prisma.job.count({ where }),
     ]);
     res.json({ jobs, count: jobs.length, total, page, pages: Math.ceil(total / take) });
+  } catch (err) { next(err); }
+};
+
+// ─── GET /api/admin/jobs/:id ───
+const getJobById = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const job = await prisma.job.findUnique({
+      where: { id },
+      include: {
+        farmer: { select: { id: true, name: true, phone: true, village: true } },
+        _count: { select: { attendances: true, applications: true, payments: true } },
+      },
+    });
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    res.json({ job });
   } catch (err) { next(err); }
 };
 
@@ -381,12 +438,21 @@ const updateJob = async (req, res, next) => {
 // append-only ledger. Without limits a single request could return millions of rows.
 const getPayments = async (req, res, next) => {
   try {
-    const { status, method } = req.query;
+    const { status, method, search } = req.query;
     const { take, skip, page } = getPagination(req.query);
 
     const where = {};
     if (status) where.status = status;
     if (method) where.method = method;
+    if (search) {
+      where.OR = [
+        { upiRef: { contains: search, mode: 'insensitive' } },
+        { transactionId: { contains: search, mode: 'insensitive' } },
+        { farmer: { name: { contains: search, mode: 'insensitive' } } },
+        { worker: { name: { contains: search, mode: 'insensitive' } } },
+        { job: { workType: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
 
     const [payments, total] = await Promise.all([
       prisma.payment.findMany({
@@ -513,11 +579,17 @@ const getAuditLogs = async (req, res, next) => {
 // GET /api/admin/settlements
 const getSettlements = async (req, res, next) => {
   try {
-    const { status } = req.query;
+    const { status, search } = req.query;
     const { take, skip, page } = getPagination(req.query);
 
     const where = {};
     if (status) where.status = status;
+    if (search) {
+      where.OR = [
+        { worker: { name: { contains: search, mode: 'insensitive' } } },
+        { worker: { phone: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
 
     const [settlements, total] = await Promise.all([
       prisma.settlement.findMany({
@@ -756,6 +828,7 @@ const initializeSystemSettings = async () => {
 const getSettings = async (req, res, next) => {
   try {
     await initializeSystemSettings();
+    invalidateSettingsCache();
     const settings = await prisma.systemSetting.findMany();
     const configMap = {};
     settings.forEach(s => {
@@ -890,10 +963,17 @@ const deleteMachinery = async (req, res, next) => {
 const getMachineryBookings = async (req, res, next) => {
   try {
     const { take, skip, page } = getPagination(req.query);
-    const { status } = req.query;
+    const { status, search } = req.query;
 
     const where = {};
     if (status) where.status = status;
+    if (search) {
+      where.OR = [
+        { farmer: { name: { contains: search, mode: 'insensitive' } } },
+        { machinery: { name: { contains: search, mode: 'insensitive' } } },
+        { machinery: { owner: { name: { contains: search, mode: 'insensitive' } } } },
+      ];
+    }
 
     const [total, bookings] = await Promise.all([
       prisma.machineryBooking.count({ where }),
@@ -991,6 +1071,12 @@ const sendBroadcastNotification = async (req, res, next) => {
       });
     }
 
+    // Dispatch Expo / FCM push notifications to devices with registered tokens
+    const pushTokens = targetUsers.map(u => u.pushToken).filter(Boolean);
+    if (pushTokens.length > 0) {
+      await sendPush(pushTokens, title, body, { category, screen: 'Notifications' });
+    }
+
     // Log broadcast in AuditLog
     await prisma.auditLog.create({
       data: {
@@ -1041,10 +1127,12 @@ module.exports = {
   invalidateStats,
   getActivity,
   getUsers,
+  getUserById,
   updateUser:   _withCacheInvalidation(updateUser),
   deleteUser:   _withCacheInvalidation(deleteUser),
   suspendUser:  _withCacheInvalidation(suspendUser),
   getJobs,
+  getJobById,
   updateJob:    _withCacheInvalidation(updateJob),
   getPayments,
   updatePayment: _withCacheInvalidation(updatePayment),

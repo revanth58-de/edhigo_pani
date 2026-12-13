@@ -34,6 +34,14 @@ const WORK_IMAGES = {
   loadingPacking: require('../../../assets/work_types/loading_packing.jpg'),
   constMasonry: require('../../../assets/work_types/const_masonry.jpg'),
   constCarpentry: require('../../../assets/work_types/const_carpentry.jpg'),
+  constConcrete: require('../../../assets/work_types/const_concrete.jpg'),
+  constBarbending: require('../../../assets/work_types/const_barbending.jpg'),
+  constElectrical: require('../../../assets/work_types/const_electrical.jpg'),
+  constPlumbing: require('../../../assets/work_types/const_plumbing.jpg'),
+  constPainting: require('../../../assets/work_types/const_painting.jpg'),
+  constWelding: require('../../../assets/work_types/const_welding.jpg'),
+  constTiles: require('../../../assets/work_types/const_tiles.jpg'),
+  constScaffolding: require('../../../assets/work_types/const_scaffolding.jpg'),
 };
 
 const CropWorkTypesScreen = ({ route, navigation }) => {
@@ -74,7 +82,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'గోడల ప్లాస్టరింగ్ / గార పని (Wall Plastering)',
           skillKeyword: 'mason',
           icon: 'format-paint',
-          image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constMasonry,
           calc: (acres) => ({ workers: Math.max(3, Math.round(5 * acres)), duration: 2 }),
         },
         {
@@ -82,7 +90,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'కాంపౌండ్ వాల్ నిర్మాణం (Boundary & Compound Wall)',
           skillKeyword: 'mason',
           icon: 'fence',
-          image: 'https://images.unsplash.com/photo-1541888946425-d0fbb18086f6?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constScaffolding,
           calc: (acres) => ({ workers: Math.max(2, Math.round(4 * acres)), duration: 3 }),
         },
         {
@@ -90,7 +98,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'పునాది & బేస్మెంట్ రాతి పని (Basement Stone Masonry)',
           skillKeyword: 'mason',
           icon: 'view-quilt',
-          image: 'https://images.unsplash.com/photo-1590069261209-f8e9b8642343?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constMasonry,
           calc: (acres) => ({ workers: Math.max(4, Math.round(6 * acres)), duration: 2 }),
         },
       ];
@@ -103,7 +111,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'కాంక్రీట్ మిక్సింగ్ & పోత (Mixing & Pouring Gang)',
           skillKeyword: 'concrete',
           icon: 'cached',
-          image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constConcrete,
           calc: (acres) => ({ workers: Math.max(5, Math.round(8 * acres)), duration: 1 }),
         },
         {
@@ -119,7 +127,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'రూఫ్ స్లాబ్ కాస్టింగ్ & ఫినిషింగ్ (Roof Slab Casting)',
           skillKeyword: 'concrete',
           icon: 'layers',
-          image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constConcrete,
           calc: (acres) => ({ workers: Math.max(6, Math.round(10 * acres)), duration: 1 }),
         },
         {
@@ -140,7 +148,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'స్లాబ్ స్టీల్ మెష్ కట్టడం (Slab Steel Mesh Binding)',
           skillKeyword: 'welder',
           icon: 'construction',
-          image: 'https://images.unsplash.com/photo-1581094794329-c8112a89af12?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constBarbending,
           calc: (acres) => ({ workers: Math.max(3, Math.round(5 * acres)), duration: 1 }),
         },
         {
@@ -148,7 +156,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'పిల్లర్స్ & బీమ్స్ రాడ్ కట్టడం (Pillars & Beams Rebar)',
           skillKeyword: 'welder',
           icon: 'view-column',
-          image: 'https://images.unsplash.com/photo-1581094794329-c8112a89af12?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constBarbending,
           calc: (acres) => ({ workers: Math.max(3, Math.round(4 * acres)), duration: 2 }),
         },
         {
@@ -156,7 +164,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'కడ్డీలు కత్తిరించడం & వంచడం (Rebar Cutting & Bending)',
           skillKeyword: 'welder',
           icon: 'content-cut',
-          image: 'https://images.unsplash.com/photo-1581094794329-c8112a89af12?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constBarbending,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 1 }),
         },
       ];
@@ -185,7 +193,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'కప్ బోర్డులు & వుడ్ పాలిష్ (Cupboards & Wood Polish)',
           skillKeyword: 'carpenter',
           icon: 'carpenter',
-          image: 'https://images.unsplash.com/photo-1586864387967-d02ef85d93e8?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constCarpentry,
           calc: (acres) => ({ workers: Math.max(2, Math.round(2 * acres)), duration: 3 }),
         },
       ];
@@ -198,7 +206,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'పైపులు వేయడం & ఇంటర్నల్ వైరింగ్ (Pipe Conduits & Wiring)',
           skillKeyword: 'electrician',
           icon: 'electrical-services',
-          image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constElectrical,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
         {
@@ -206,7 +214,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'స్విచ్ బోర్డులు & MCB బాక్స్ అమరిక (Switchboards & MCB)',
           skillKeyword: 'electrician',
           icon: 'settings-input-component',
-          image: 'https://images.unsplash.com/photo-1544724569-5f546fd6f2b5?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constElectrical,
           calc: (acres) => ({ workers: Math.max(2, Math.round(2 * acres)), duration: 1 }),
         },
         {
@@ -214,7 +222,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'లైట్లు, ఫ్యాన్లు & ఎర్తింగ్ కనెక్షన్ (Fixtures & Earthing)',
           skillKeyword: 'electrician',
           icon: 'lightbulb',
-          image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constElectrical,
           calc: (acres) => ({ workers: Math.max(1, Math.round(2 * acres)), duration: 1 }),
         },
       ];
@@ -227,7 +235,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'నీటి పైపులు & CPVC లైన్ల అమరిక (Water Pipes & CPVC Lines)',
           skillKeyword: 'plumber',
           icon: 'plumbing',
-          image: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constPlumbing,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
         {
@@ -235,7 +243,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'బాత్‌రూమ్ ట్యాప్స్, కమోడ్ & సింక్ (Sanitary & Bathroom)',
           skillKeyword: 'plumber',
           icon: 'bathtub',
-          image: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constPlumbing,
           calc: (acres) => ({ workers: Math.max(2, Math.round(2 * acres)), duration: 2 }),
         },
         {
@@ -243,7 +251,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'ట్యాంక్ & బోర్‌వెల్ మోటార్ కనెక్షన్ (Tank & Motor Connection)',
           skillKeyword: 'plumber',
           icon: 'water-damage',
-          image: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constPlumbing,
           calc: (acres) => ({ workers: Math.max(1, Math.round(2 * acres)), duration: 1 }),
         },
       ];
@@ -256,7 +264,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'వాల్ పుట్టీ & ప్రైమర్ పూత (Wall Putty & Primer)',
           skillKeyword: 'painter',
           icon: 'format-paint',
-          image: 'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constPainting,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
         {
@@ -264,7 +272,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'లోపలి గోడలకు ఎమల్షన్ పెయింట్ (Interior Wall Painting)',
           skillKeyword: 'painter',
           icon: 'brush',
-          image: 'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constPainting,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
         {
@@ -272,7 +280,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'బయటి గోడల వెదర్ కోట్ పెయింట్ (Exterior Weathercoat)',
           skillKeyword: 'painter',
           icon: 'texture',
-          image: 'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constPainting,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
       ];
@@ -285,7 +293,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'మెయిన్ గేట్లు & కిటికీ గ్రిల్స్ తయారీ (Gates & Grills Fabrication)',
           skillKeyword: 'welder',
           icon: 'hardware',
-          image: 'https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constWelding,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
         {
@@ -293,7 +301,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'ఐరన్ షెడ్లు & రేకుల పైకప్పు నిర్మాణం (Iron Sheds & Roofing Truss)',
           skillKeyword: 'welder',
           icon: 'roofing',
-          image: 'https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constWelding,
           calc: (acres) => ({ workers: Math.max(3, Math.round(4 * acres)), duration: 3 }),
         },
         {
@@ -301,7 +309,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'స్పాట్ వెల్డింగ్ & ఇనుప మరమ్మతులు (Spot Welding & Repairs)',
           skillKeyword: 'welder',
           icon: 'blur-on',
-          image: 'https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constWelding,
           calc: (acres) => ({ workers: Math.max(1, Math.round(2 * acres)), duration: 1 }),
         },
       ];
@@ -314,7 +322,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'ఫ్లోరింగ్ టైల్స్ వేయడం & లెవలింగ్ (Floor Tiles Laying)',
           skillKeyword: 'mason',
           icon: 'dashboard-customize',
-          image: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constTiles,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
         {
@@ -322,7 +330,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'కిచెన్ ప్లాట్‌ఫారమ్ గ్రానైట్ ఫిట్టింగ్ (Kitchen Granite Platform)',
           skillKeyword: 'mason',
           icon: 'kitchen',
-          image: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constTiles,
           calc: (acres) => ({ workers: Math.max(2, Math.round(2 * acres)), duration: 1 }),
         },
         {
@@ -330,7 +338,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'బాత్‌రూమ్ & గోడల టైల్స్ ఫిక్సింగ్ (Bathroom & Wall Tiles)',
           skillKeyword: 'mason',
           icon: 'border-all',
-          image: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constTiles,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 2 }),
         },
       ];
@@ -343,7 +351,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'ఇసుక, కంకర, సిమెంట్, ఇటుకలు మోయడం (Material Shifting)',
           skillKeyword: 'labour',
           icon: 'engineering',
-          image: 'https://images.unsplash.com/photo-1541888946425-d0fbb18086f6?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.constScaffolding,
           calc: (acres) => ({ workers: Math.max(4, Math.round(6 * acres)), duration: 1 }),
         },
         {
@@ -351,7 +359,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'పునాది గుంతలు తవ్వడం & మట్టి పని (Foundation Digging & Earthwork)',
           skillKeyword: 'labour',
           icon: 'terrain',
-          image: 'https://images.unsplash.com/photo-1578575437130-527eed3abbec?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.pitDigging,
           calc: (acres) => ({ workers: Math.max(3, Math.round(5 * acres)), duration: 2 }),
         },
         {
@@ -359,7 +367,7 @@ const CropWorkTypesScreen = ({ route, navigation }) => {
           name: 'సైట్ క్లీనింగ్ & వ్యర్థాల తొలగింపు (Site Cleaning & Debris)',
           skillKeyword: 'labour',
           icon: 'cleaning-services',
-          image: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?q=80&w=800&auto=format&fit=crop',
+          image: WORK_IMAGES.loadingPacking,
           calc: (acres) => ({ workers: Math.max(2, Math.round(3 * acres)), duration: 1 }),
         },
       ];

@@ -206,11 +206,14 @@ describe('SelectWorkersScreen', () => {
     catch { SelectWorkersScreen = null; }
   });
 
-  test('✅ Stepper increment/decrement of durationDays works', () => {
+  test('✅ Stepper increment/decrement of durationDays works', async () => {
     if (!SelectWorkersScreen) return;
     const { getByTestId } = render(
       <SelectWorkersScreen navigation={mockNavigation} route={route} />
     );
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     const valText = getByTestId('duration-value-text');
     expect(valText.props.children).toBe(1);

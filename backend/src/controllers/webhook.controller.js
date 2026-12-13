@@ -83,7 +83,11 @@ const handleRazorpayWebhook = async (req, res, next) => {
             });
 
             if (!payment) {
-              const commissionPct = 0.05;
+              let commissionPct = 0.10;
+              try {
+                const setting = await prisma.systemSetting.findUnique({ where: { key: 'rents.machineryCommission' } });
+                if (setting) commissionPct = parseFloat(setting.value) / 100;
+              } catch (err) {}
               const commissionAmount = Math.round((amountInRupees * commissionPct) * 100) / 100;
               const workerAmount = Math.round((amountInRupees - commissionAmount) * 100) / 100;
 

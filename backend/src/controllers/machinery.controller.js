@@ -1,6 +1,7 @@
 const prisma = require('../config/database');
 const { logger } = require('../middleware/errorHandler');
 const { isValidPhotoUrl } = require('../utils/urlGuard');
+const { getSetting } = require('../services/settingsHelper');
 
 // Normalizes date to midnight UTC to prevent time zone drift during slot checks
 const normalizeDate = (dateStr) => {
@@ -18,7 +19,23 @@ const registerMachinery = async (req, res, next) => {
     const ownerId = req.user.id;
     const { type, name, pricePerHour, photoUrl, latitude, longitude } = req.body;
 
-    if (!type || !name || !pricePerHour) {
+    let resolvedRate = pricePerHour !== undefined && pricePerHour !== null && pricePerHour !== ''
+      ? parseFloat(pricePerHour)
+      : NaN;
+
+    // Fallback to admin-configured base rate for this machine type if omitted
+    if ((isNaN(resolvedRate) || resolvedRate <= 0) && type) {
+      try {
+        const rawRates = await getSetting('rents.machineryBaseRates', '{}');
+        const baseRates = JSON.parse(rawRates || '{}');
+        const configured = parseFloat(baseRates[type]);
+        if (!isNaN(configured) && configured > 0) {
+          resolvedRate = configured;
+        }
+      } catch (_) {}
+    }
+
+    if (!type || !name || isNaN(resolvedRate) || resolvedRate <= 0) {
       return res.status(400).json({ success: false, message: 'Type, name, and pricePerHour are required' });
     }
 
@@ -33,7 +50,7 @@ const registerMachinery = async (req, res, next) => {
         ownerId,
         type,
         name,
-        pricePerHour: parseFloat(pricePerHour),
+        pricePerHour: resolvedRate,
         photoUrl,
         latitude: latitude ? parseFloat(latitude) : null,
         longitude: longitude ? parseFloat(longitude) : null,

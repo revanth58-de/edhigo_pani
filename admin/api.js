@@ -14,6 +14,8 @@ if (typeof window !== 'undefined') {
   window.escapeHtml = escapeHtml;
 }
 
+const qs = (q = '') => (!q ? '' : q.startsWith('?') ? q : `?${q}`);
+
 async function call(path, method = 'GET', body = null) {
   const url = `${getBaseUrl()}/api/admin${path}`;
   const opts = {
@@ -29,7 +31,7 @@ async function call(path, method = 'GET', body = null) {
   // A2 FIX: Detect expired/invalid JWT and redirect to login immediately.
   if (res.status === 401) {
     clearSession();
-    window.location.href = `index.html?reason=expired`;
+    window.location.href = 'index.html?reason=expired';
     return;
   }
 
@@ -44,29 +46,31 @@ export const api = {
   getStats:       ()           => call('/stats'),
   getActivity:    (days = 7)   => call(`/stats/activity?days=${days}`),
   invalidateStats:()           => call('/stats/invalidate', 'POST'),
-  getUsers:       (q = '')     => call(`/users${q}`),
+  getUsers:       (q = '')     => call(`/users${qs(q)}`),
+  getUserById:    (id)         => call(`/users/${id}`),
   updateUser:     (id, data)   => call(`/users/${id}`, 'PATCH', data),
   suspendUser:    (id, suspend) => call(`/users/${id}/suspend`, 'PATCH', { suspend }),
   deleteUser:     (id)         => call(`/users/${id}`, 'DELETE'),
-  getJobs:        (q = '')     => call(`/jobs${q}`),
+  getJobs:        (q = '')     => call(`/jobs${qs(q)}`),
+  getJobById:     (id)         => call(`/jobs/${id}`),
   updateJob:      (id, data)   => call(`/jobs/${id}`, 'PATCH', data),
-  getPayments:    (q = '')     => call(`/payments${q}`),
+  getPayments:    (q = '')     => call(`/payments${qs(q)}`),
   updatePayment:  (id, data)   => call(`/payments/${id}`, 'PATCH', data),
-  getSettlements: (q = '')     => call(`/settlements${q}`),
+  getSettlements: (q = '')     => call(`/settlements${qs(q)}`),
   settlePayment:  (id, data = {}) => call(`/settlements/${id}/settle`, 'POST', data),
   getAttendance:  ()           => call('/attendance'),
   getRatings:     ()           => call('/ratings'),
   getGroups:      ()           => call('/groups'),
   getAuditLogs:   ()           => call('/audit'),
-  getDisputes:    (q = '')     => call(`/disputes${q}`),
+  getDisputes:    (q = '')     => call(`/disputes${qs(q)}`),
   updateDispute:  (id, data)   => call(`/disputes/${id}`, 'PATCH', data),
   getSettings:    ()           => call('/settings'),
   updateSettings: (data)       => call('/settings', 'PATCH', data),
   // Machinery
-  getMachinery:         (q = '')   => call(`/machinery${q}`),
+  getMachinery:         (q = '')   => call(`/machinery${qs(q)}`),
   updateMachinery:      (id, data) => call(`/machinery/${id}`, 'PATCH', data),
   deleteMachinery:      (id)       => call(`/machinery/${id}`, 'DELETE'),
-  getMachineryBookings: (q = '')   => call(`/machinery-bookings${q}`),
+  getMachineryBookings: (q = '')   => call(`/machinery-bookings${qs(q)}`),
   // Notifications & Broadcast
   getNotifications: ()     => call('/notifications'),
   sendBroadcast:    (data) => call('/notifications/broadcast', 'POST', data),
@@ -116,6 +120,10 @@ export function initAdminSocket(onEvent) {
     _socket.on('job:created', (data) => {
       if (window.showToast) window.showToast(`🌾 New Job: ${data.workType || 'Farming'} posted`, 'info');
       if (onEvent) onEvent('job:created', data);
+    });
+
+    _socket.on('admin:job_created', (data) => {
+      if (onEvent) onEvent('admin:job_created', data);
     });
 
     _socket.on('payment:completed', (data) => {

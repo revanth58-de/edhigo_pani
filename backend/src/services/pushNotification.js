@@ -21,6 +21,7 @@ try {
 }
 const prisma = require('../config/database');
 const { logger } = require('../middleware/errorHandler');
+const { getBooleanSetting } = require('./settingsHelper');
 
 const expo = new Expo();
 
@@ -204,6 +205,11 @@ const cleanupInvalidTokens = async (receiptIds) => {
  */
 const sendPush = async (tokens, title, body, data = {}) => {
   try {
+    const enabled = await getBooleanSetting('app.notificationsEnabled', true);
+    if (!enabled) {
+      logger.info('Push notifications disabled by admin setting');
+      return;
+    }
     const tokenList = Array.isArray(tokens) ? tokens : [tokens];
     const validStrings = tokenList.filter((t) => typeof t === 'string' && t.trim().length > 0);
 
@@ -259,6 +265,11 @@ const sendPush = async (tokens, title, body, data = {}) => {
  */
 const sendPushMessages = async (messages) => {
   try {
+    const enabled = await getBooleanSetting('app.notificationsEnabled', true);
+    if (!enabled) {
+      logger.info('Push notification batch disabled by admin setting');
+      return;
+    }
     if (!messages || messages.length === 0) return;
 
     const expoMessages = [];
@@ -330,27 +341,38 @@ const createNotification = async (userId, title, body, data = {}) => {
 /**
  * Notify workers about a new job offer (personalized with distance)
  */
-const notifyWorkersNewJob = async (workers, job) => {
+const notifyWorkersNewJob = async (workers, job, options = {}) => {
   const messages = [];
+  const targetScreen = job?.workerType === 'group' ? 'GroupJobOffer' : 'JobOffer';
+  const isReOpened = Boolean(options?.reOpened || job?.reOpened);
+  const title = isReOpened ? '🔄 Job Available Again!' : '🌾 New Job Available!';
 
   for (const worker of workers) {
+    const payload = {
+      jobId: job.id,
+      screen: targetScreen,
+      ...(job?.workerType ? { workerType: job.workerType } : {}),
+      ...(worker.groupId ? { groupId: worker.groupId } : {}),
+      ...(job?.workersNeeded ? { workersNeeded: job.workersNeeded } : {}),
+    };
+
     if (worker.id) {
       await createNotification(
         worker.id,
-        '🌾 New Job Available!',
+        title,
         `${job.workType} work · ₹${job.payPerDay}/day`,
-        { jobId: job.id, screen: 'JobOffer' }
+        payload
       );
     }
 
     if (worker.pushToken) {
-      const distText = worker.distanceKm ? `${worker.distanceKm} km away` : 'Near you';
+      const distText = worker.distanceKm != null ? `${worker.distanceKm} km away` : 'Near you';
       messages.push({
         to: worker.pushToken,
         sound: 'default',
-        title: '🌾 New Job Available!',
+        title,
         body: `${job.workType} work · ₹${job.payPerDay}/day · ${distText}`,
-        data: { jobId: job.id, screen: 'JobOffer' }
+        data: payload,
       });
     }
   }
@@ -516,6 +538,7 @@ const notifyFarmerWorkerArrived = async (farmerId, farmerToken, worker, job) => 
 
 module.exports = {
   sendPush,
+  sendPushMessages,
   createNotification,
   notifyWorkersNewJob,
   notifyFarmerJobAccepted,

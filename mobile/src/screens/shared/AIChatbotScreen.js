@@ -8,8 +8,8 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Animated,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,6 +17,8 @@ import { colors } from '../../theme/colors';
 import GlassCard from '../../components/GlassCard';
 import useAuthStore from '../../store/authStore';
 import { getRoleSafeScreen } from '../../utils/navigationHelper';
+import { chatAPI } from '../../services/api';
+import { useSpeech } from '../../hooks/useSpeech';
 
 const AIChatbotScreen = ({ navigation }) => {
   const handleBack = () => {
@@ -28,38 +30,40 @@ const AIChatbotScreen = ({ navigation }) => {
     }
   };
 
+  const { speak } = useSpeech();
   const [messages, setMessages] = useState([
-    { id: 1, text: "Namaste! I am your Dinasari AI Assistant. How can I help you today?", sender: 'ai' },
+    { id: 1, text: "Namaste! I am your Dinasari AI Assistant. Ask me about available workers, tractor rentals, or daily wage rates.", sender: 'ai' },
   ]);
   const [inputText, setInputText] = useState('');
+  const [sending, setSending] = useState(false);
   const scrollViewRef = useRef();
 
-  const handleSend = () => {
-    if (inputText.trim() === '') return;
+  const handleSend = async (overrideText = null) => {
+    const textToSend = (typeof overrideText === 'string' ? overrideText : inputText).trim();
+    if (!textToSend || sending) return;
 
-    const capturedInput = inputText;
-    const userMessage = { id: Date.now(), text: capturedInput, sender: 'user' };
+    const userMessage = { id: Date.now(), text: textToSend, sender: 'user' };
     setMessages(prev => [...prev, userMessage]);
-    setInputText('');
+    if (typeof overrideText !== 'string') setInputText('');
+    setSending(true);
 
-    // Simulate AI response
-    setTimeout(() => {
-      const aiResponse = { 
-        id: Date.now() + 1, 
-        text: getAIResponse(capturedInput), 
-        sender: 'ai' 
-      };
-      setMessages(prev => [...prev, aiResponse]);
-    }, 1000);
+    try {
+      const res = await chatAPI.askAI(textToSend);
+      const replyText = res?.data?.reply || 'I could not process that request right now. Please try again.';
+      setMessages(prev => [...prev, { id: Date.now() + 1, text: replyText, sender: 'ai' }]);
+    } catch (err) {
+      const fallbackMsg = 'Unable to reach Dinasari AI right now. Please check your internet connection and try again.';
+      setMessages(prev => [...prev, { id: Date.now() + 1, text: fallbackMsg, sender: 'ai' }]);
+    } finally {
+      setSending(false);
+    }
   };
 
-  const getAIResponse = (text) => {
-    const input = text.toLowerCase();
-    if (input.includes('weather')) return "The weather in your village is ideal for sowing. Expect light showers in the evening.";
-    if (input.includes('price') || input.includes('mandi')) return "Today's Mandi price for Wheat is ₹2,125/quintal, up by 2.4% from yesterday.";
-    if (input.includes('labour') || input.includes('worker')) return "I found 12 available workers near you specializing in Harvesting. Would you like to hire them?";
-    if (input.includes('tractor')) return "Tractor rentals are currently available starting from ₹800/hour. I can book one for you.";
-    return "That's interesting! I can help you with crop advice, hiring labour, or booking machinery. What would you like to know more about?";
+  const handleSpeakLatest = () => {
+    const lastAi = [...messages].reverse().find(m => m.sender === 'ai');
+    if (lastAi?.text) {
+      speak(lastAi.text);
+    }
   };
 
   useEffect(() => {
@@ -67,7 +71,7 @@ const AIChatbotScreen = ({ navigation }) => {
   }, [messages]);
 
   return (
-    <KeyboardAvoidingView 
+    <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.container}
     >
@@ -83,23 +87,23 @@ const AIChatbotScreen = ({ navigation }) => {
               <Text style={styles.statusText}>Online Assistant</Text>
             </View>
           </View>
-          <TouchableOpacity>
-            <MaterialIcons name="more-vert" size={28} color="#FFF" />
+          <TouchableOpacity onPress={handleSpeakLatest} accessibilityLabel="Read latest response aloud">
+            <MaterialIcons name="volume-up" size={26} color="#FFF" />
           </TouchableOpacity>
         </View>
       </LinearGradient>
 
-      <ScrollView 
+      <ScrollView
         ref={scrollViewRef}
         style={styles.chatContainer}
         contentContainerStyle={styles.chatContent}
         showsVerticalScrollIndicator={false}
       >
         {messages.map((msg) => (
-          <View 
-            key={msg.id} 
+          <View
+            key={msg.id}
             style={[
-              styles.messageWrapper, 
+              styles.messageWrapper,
               msg.sender === 'user' ? styles.userWrapper : styles.aiWrapper
             ]}
           >
@@ -108,8 +112,8 @@ const AIChatbotScreen = ({ navigation }) => {
                 <MaterialIcons name="psychology" size={20} color="#FFF" />
               </View>
             )}
-            <GlassCard 
-              intensity={msg.sender === 'user' ? 0 : 20} 
+            <GlassCard
+              intensity={msg.sender === 'user' ? 0 : 20}
               style={[
                 styles.messageCard,
                 msg.sender === 'user' ? styles.userCard : styles.aiCard
@@ -124,6 +128,16 @@ const AIChatbotScreen = ({ navigation }) => {
             </GlassCard>
           </View>
         ))}
+        {sending && (
+          <View style={[styles.messageWrapper, styles.aiWrapper]}>
+            <View style={styles.aiAvatar}>
+              <MaterialIcons name="psychology" size={20} color="#FFF" />
+            </View>
+            <GlassCard intensity={20} style={[styles.messageCard, styles.aiCard]}>
+              <ActivityIndicator size="small" color={colors.primary} />
+            </GlassCard>
+          </View>
+        )}
       </ScrollView>
 
       <View style={styles.inputArea}>
@@ -136,11 +150,11 @@ const AIChatbotScreen = ({ navigation }) => {
             onChangeText={setInputText}
             multiline
           />
-          <TouchableOpacity style={styles.micBtn}>
-            <MaterialIcons name="mic" size={24} color={colors.primary} />
+          <TouchableOpacity style={styles.micBtn} onPress={handleSpeakLatest}>
+            <MaterialIcons name="record-voice-over" size={22} color={colors.primary} />
           </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
+        <TouchableOpacity style={styles.sendBtn} onPress={() => handleSend()} disabled={sending}>
           <LinearGradient colors={colors.primaryGradient} style={styles.sendBtnGradient}>
             <MaterialIcons name="send" size={24} color="#FFF" />
           </LinearGradient>

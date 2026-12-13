@@ -13,9 +13,9 @@ import CustomLoader from '../../components/CustomLoader';
 import { colors } from '../../theme/colors';
 import { useTranslation } from '../../i18n';
 import useAuthStore from '../../store/authStore';
-import * as Speech from 'expo-speech';
 import { LinearGradient } from 'expo-linear-gradient';
 import { jobService } from '../../services/api/jobService';
+import alertSoundService from '../../services/alertSoundService';
 
 const GroupJobOfferScreen = ({ navigation, route }) => {
   const { groupId, jobData, workerCount } = route?.params || {};
@@ -41,8 +41,7 @@ const GroupJobOfferScreen = ({ navigation, route }) => {
   }, []);
 
   const playVoicePrompt = () => {
-    const message = "Pani request vachindi";
-    Speech.speak(message, { language: 'te' });
+    alertSoundService.playJobOfferAlert(job.workType, job.payPerDay, job.id);
   };
 
   const handleAccept = async () => {

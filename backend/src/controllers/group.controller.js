@@ -3,7 +3,7 @@ const { getIO } = require('../config/socket');
 const { logger } = require('../middleware/errorHandler');
 const { JobStatus, GroupStatus, MemberStatus, ApplicationStatus, UserStatus, WorkerType, UserRole } = require('../config/enums'); // D1
 const { isValidPhotoUrl } = require('../utils/urlGuard');
-const { createNotification, sendPush } = require('../services/pushNotification');
+const { createNotification, sendPush, notifyFarmerJobAccepted } = require('../services/pushNotification');
 
 // GET /api/groups/my-groups - Get groups strictly led by user (for leaders) or joined (for workers)
 const getMyGroups = async (req, res, next) => {
@@ -239,7 +239,8 @@ const acceptGroupJob = async (req, res, next) => {
       where: { id: jobId },
       select: { id: true, status: true, workersNeeded: true, workerType: true,
                 workType: true, farmAddress: true, payPerDay: true,
-                farmLatitude: true, farmLongitude: true, farmerId: true },
+                farmLatitude: true, farmLongitude: true, farmerId: true,
+                farmer: { select: { id: true, pushToken: true } } },
     });
 
     if (!job) {
@@ -288,6 +289,14 @@ const acceptGroupJob = async (req, res, next) => {
     const updatedJob = await prisma.job.findUnique({ where: { id: jobId } });
 
     logger.info('Group accepted job', { groupId, jobId, memberCount: joinedMemberCount });
+
+    // Notify farmer via DB/Socket + Push even if app is closed
+    await notifyFarmerJobAccepted(
+      job.farmer?.id || job.farmerId,
+      job.farmer?.pushToken || null,
+      { name: `${group.name} (${joinedMemberCount} members)` },
+      job
+    );
 
     // Notify farmer via socket that their job is fully staffed by the group
     const io = require('../config/socket').getIO?.() || null;

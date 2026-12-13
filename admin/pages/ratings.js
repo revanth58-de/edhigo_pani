@@ -1,111 +1,160 @@
-import { api } from '../api.js';
+import { api, escapeHtml } from '../api.js';
 
 let allRatings = [];
-let sortField = 'createdAt';
-let sortOrder = 'desc';
+let starFilter = '';
+let searchTerm = '';
 
-export async function loadRatings() {
-  const el = document.getElementById('page-ratings');
-  el.innerHTML = `
-    <div class="section-header">
-      <div class="section-title">Ratings & Reviews</div>
+function renderStars(score) {
+  const n = Math.max(0, Math.min(5, Math.round(Number(score) || 0)));
+  return `<span style="color:var(--accent);letter-spacing:1px;">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span> <span class="mono" style="font-size:11px;color:var(--text-muted);">(${Number(score || 0).toFixed(1)})</span>`;
+}
+
+export async function loadRatings(container) {
+  if (!container) container = document.getElementById('page-ratings');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div id="ratingsKpis" class="kpi-strip" style="margin-bottom:18px;">
+      <div class="stat-card"><div class="stat-label">Total Reviews</div><div class="stat-value" id="rKpiTotal">—</div></div>
+      <div class="stat-card"><div class="stat-label">Platform Avg Rating</div><div class="stat-value" id="rKpiAvg" style="color:var(--accent);">—</div></div>
+      <div class="stat-card"><div class="stat-label">5-Star Reviews</div><div class="stat-value" id="rKpiFive" style="color:var(--primary);">—</div></div>
+      <div class="stat-card"><div class="stat-label">Low Alerts (≤2★)</div><div class="stat-value" id="rKpiLow" style="color:var(--danger);">—</div></div>
     </div>
-    <div class="table-wrap">
-      <div class="table-scroll">
+
+    <div class="card" style="margin-bottom:18px;padding:16px 20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <span style="font-size:13px;font-weight:700;color:var(--text);">Star Distribution Breakdown</span>
+        <span id="ratingDistLegend" style="font-size:12px;color:var(--text-muted);">Loading...</span>
+      </div>
+      <div id="ratingDistBar" class="dist-bar"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header" style="flex-wrap:wrap;gap:12px;">
+        <div>
+          <h3 style="margin:0;">Ratings &amp; Feedback Ledger</h3>
+          <span style="font-size:12px;color:var(--text-muted);">Post-job and machinery rental quality evaluations</span>
+        </div>
+        <div class="filters-bar" style="margin:0;">
+          <input id="ratingSearch" class="search-input" type="search" placeholder="Search reviewer, recipient, comment..." value="${escapeHtml(searchTerm)}" />
+          <select id="ratingStarFilter" class="filter-select">
+            <option value="">All Star Ratings</option>
+            <option value="5">5 Stars</option>
+            <option value="4">4 Stars</option>
+            <option value="3">3 Stars</option>
+            <option value="2">2 Stars</option>
+            <option value="1">1 Star</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap">
         <table>
-          <thead><tr>
-            <th class="sort-header" data-sort="from">From <span id="sort-from-icon">↕</span></th>
-            <th class="sort-header" data-sort="to">To <span id="sort-to-icon">↕</span></th>
-            <th class="sort-header" data-sort="job">Job Type <span id="sort-job-icon">↕</span></th>
-            <th class="sort-header" data-sort="rating">Rating <span id="sort-rating-icon">↕</span></th>
-            <th>Feedback</th>
-            <th class="sort-header" data-sort="createdAt">Date <span id="sort-createdAt-icon">↕</span></th>
-          </tr></thead>
-          <tbody id="ratingsBody"><tr><td colspan="6" class="table-loading"><div class="spinner"></div></td></tr></tbody>
+          <thead>
+            <tr>
+              <th>From</th>
+              <th>To</th>
+              <th>Context (Job / Booking)</th>
+              <th>Rating</th>
+              <th>Feedback</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody id="ratingsBody">
+            <tr><td colspan="6" style="text-align:center;padding:30px;color:var(--text-muted);">Loading ratings...</td></tr>
+          </tbody>
         </table>
       </div>
-    </div>`;
+    </div>
+  `;
 
-  el.querySelectorAll('.sort-header').forEach(header => {
-    header.addEventListener('click', () => {
-      const field = header.dataset.sort;
-      if (sortField === field) {
-        sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
-      } else {
-        sortField = field;
-        sortOrder = 'asc';
-      }
-      renderRatings();
-    });
+  document.getElementById('ratingSearch')?.addEventListener('input', (e) => {
+    searchTerm = e.target.value.trim().toLowerCase();
+    renderRatingsTable();
+  });
+  document.getElementById('ratingStarFilter')?.addEventListener('change', (e) => {
+    starFilter = e.target.value;
+    renderRatingsTable();
   });
 
   try {
-    const data = await api.getRatings();
-    allRatings = data.ratings || [];
-    renderRatings();
-  } catch (e) {
-    document.getElementById('ratingsBody').innerHTML = `<tr><td colspan="6" class="table-empty">❌ ${e.message}</td></tr>`;
+    const res = await api.getRatings();
+    allRatings = res.ratings || res.data || [];
+    updateRatingsSummary();
+    renderRatingsTable();
+  } catch (err) {
+    const tbody = document.getElementById('ratingsBody');
+    if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="color:var(--danger);text-align:center;padding:24px;">Error: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
-function renderRatings() {
-  const sorted = [...allRatings].sort((a, b) => {
-    let valA, valB;
-    if (sortField === 'from') {
-      valA = a.fromUser?.name || '';
-      valB = b.fromUser?.name || '';
-    } else if (sortField === 'to') {
-      valA = a.toUser?.name || '';
-      valB = b.toUser?.name || '';
-    } else if (sortField === 'job') {
-      valA = a.job?.workType || '';
-      valB = b.job?.workType || '';
-    } else if (sortField === 'createdAt') {
-      valA = new Date(a.createdAt || 0);
-      valB = new Date(b.createdAt || 0);
-    } else {
-      valA = a[sortField] || 0;
-      valB = b[sortField] || 0;
-    }
+function updateRatingsSummary() {
+  const total = allRatings.length;
+  const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let sum = 0;
 
-    if (typeof valA === 'string') {
-      return sortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-    } else {
-      return sortOrder === 'asc' ? valA - valB : valB - valA;
-    }
+  allRatings.forEach((r) => {
+    const score = Number(r.stars ?? r.rating ?? 0);
+    sum += score;
+    const rounded = Math.max(1, Math.min(5, Math.round(score || 5)));
+    counts[rounded] += 1;
   });
 
-  // Update sort icons after DOM elements are drawn
-  setTimeout(() => {
-    document.querySelectorAll('.sort-header span').forEach(span => {
-      span.textContent = '↕';
-      span.style.color = 'var(--text-dim)';
-    });
-    const activeIcon = document.getElementById(`sort-${sortField}-icon`);
-    if (activeIcon) {
-      activeIcon.textContent = sortOrder === 'asc' ? '↑' : '↓';
-      activeIcon.style.color = 'var(--primary)';
+  const avg = total ? (sum / total).toFixed(2) : '0.00';
+  const set = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
+  set('rKpiTotal', total);
+  set('rKpiAvg', `${avg} ★`);
+  set('rKpiFive', counts[5]);
+  set('rKpiLow', counts[1] + counts[2]);
+
+  const bar = document.getElementById('ratingDistBar');
+  const legend = document.getElementById('ratingDistLegend');
+  const denom = total || 1;
+  if (bar) {
+    bar.innerHTML = `
+      <div class="dist-seg" style="width:${(counts[5] / denom) * 100}%;background:var(--primary);" title="5★: ${counts[5]}"></div>
+      <div class="dist-seg" style="width:${(counts[4] / denom) * 100}%;background:var(--info);" title="4★: ${counts[4]}"></div>
+      <div class="dist-seg" style="width:${(counts[3] / denom) * 100}%;background:var(--accent);" title="3★: ${counts[3]}"></div>
+      <div class="dist-seg" style="width:${((counts[2] + counts[1]) / denom) * 100}%;background:var(--danger);" title="1-2★: ${counts[1] + counts[2]}"></div>
+    `;
+  }
+  if (legend) {
+    legend.innerHTML = `5★ (${counts[5]}) &nbsp;•&nbsp; 4★ (${counts[4]}) &nbsp;•&nbsp; 3★ (${counts[3]}) &nbsp;•&nbsp; ≤2★ (${counts[1] + counts[2]})`;
+  }
+}
+
+function renderRatingsTable() {
+  const tbody = document.getElementById('ratingsBody');
+  if (!tbody) return;
+
+  const rows = allRatings.filter((r) => {
+    const score = Number(r.stars ?? r.rating ?? 0);
+    if (starFilter && Math.round(score) !== Number(starFilter)) return false;
+    if (searchTerm) {
+      const hay = `${r.fromUser?.name || ''} ${r.toUser?.name || ''} ${r.feedback || r.comment || ''} ${r.job?.workType || ''}`.toLowerCase();
+      if (!hay.includes(searchTerm)) return false;
     }
-  }, 0);
+    return true;
+  });
 
-  const stars = n => '⭐'.repeat(Math.round(n)) + ` (${Number(n).toFixed(1)})`;
-  const roleBadge = r => r === 'farmer' ? 'badge-blue' : r === 'leader' ? 'badge-purple' : 'badge-yellow';
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:var(--text-muted);">No ratings match your criteria.</td></tr>';
+    return;
+  }
 
-  const rows = sorted.map(r => `
-    <tr>
-      <td>
-        <strong style="${r.fromUser?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${r.fromUser?.id ? `window._inspectUser('${r.fromUser.id}')` : ''}">${r.fromUser?.name || '—'}</strong><br>
-        <span class="badge ${roleBadge(r.fromUser?.role)} " style="margin-top:4px">${r.fromUser?.role||'?'}</span>
-      </td>
-      <td>
-        <strong style="${r.toUser?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${r.toUser?.id ? `window._inspectUser('${r.toUser.id}')` : ''}">${r.toUser?.name || '—'}</strong><br>
-        <span class="badge ${roleBadge(r.toUser?.role)}" style="margin-top:4px">${r.toUser?.role||'?'}</span>
-      </td>
-      <td style="color:var(--text-muted);${r.job?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${r.job?.id ? `window._inspectJob('${r.job.id}')` : ''}">${r.job?.workType || '—'}</td>
-      <td>${stars(r.rating)}</td>
-      <td style="color:var(--text-muted);font-size:13px;max-width:200px">${r.feedback || '—'}</td>
-      <td style="color:var(--text-muted);font-size:13px">${new Date(r.createdAt).toLocaleDateString()}</td>
-    </tr>`).join('') || `<tr><td colspan="6" class="table-empty">No ratings yet.</td></tr>`;
-  
-  document.getElementById('ratingsBody').innerHTML = rows;
+  tbody.innerHTML = rows.map((r) => {
+    const score = r.stars ?? r.rating ?? 0;
+    const context = r.job?.workType || r.job?.title || (r.bookingId ? `Machinery Rental #${String(r.bookingId).slice(-6)}` : 'Job Feedback');
+    const dt = r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN') : '—';
+    return `
+      <tr>
+        <td><strong>${escapeHtml(r.fromUser?.name || r.reviewer?.name || 'User')}</strong></td>
+        <td><strong>${escapeHtml(r.toUser?.name || r.reviewee?.name || 'Recipient')}</strong></td>
+        <td><span style="font-size:12px;">${escapeHtml(context)}</span></td>
+        <td>${renderStars(score)}</td>
+        <td style="max-width:260px;white-space:normal;font-size:12.5px;color:var(--text-muted);">${escapeHtml(r.feedback || r.comment || 'No written comment')}</td>
+        <td style="font-size:12px;color:var(--text-muted);">${escapeHtml(dt)}</td>
+      </tr>
+    `;
+  }).join('');
 }

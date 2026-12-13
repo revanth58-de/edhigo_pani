@@ -26,9 +26,7 @@
         "NSCameraUsageDescription": "DINASARI needs access to your camera to scan attendance QR codes.",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "config": {
-        "googleMapsApiKey": "AIzaSyCa2HegR7olgi1xLuvDHo4-PM_--S7_OxU"
-      }
+      "config": {}
     },
     "android": {
       "package": "com.dinasari.app",
@@ -60,7 +58,11 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#1F8A3D"
+          "color": "#1F8A3D",
+          "sounds": [
+            "./src/assets/sounds/job_posted.wav",
+            "./src/assets/sounds/job_accepted.wav"
+          ]
         }
       ],
       [

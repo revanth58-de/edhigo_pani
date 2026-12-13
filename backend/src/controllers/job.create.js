@@ -2,6 +2,7 @@ const prisma = require('../config/database');
 const { matchWorkers } = require('../services/matchWorkers');
 const { logger } = require('../middleware/errorHandler');
 const { JobStatus, WorkerType, UserStatus, ApplicationStatus, GroupStatus } = require('../config/enums');
+const { getBooleanSetting } = require('../services/settingsHelper');
 const {
   notifyWorkersNewJob,
   notifyFarmerJobAccepted,
@@ -88,11 +89,12 @@ const createJob = async (req, res, next) => {
       }
     });
 
-    // 🔔 Real-time Admin Notification & Audit Log for Job Posting
+    // 🔔 Real-time Admin Notification (scoped strictly to admin:room)
     try {
+      const adminAlertsEnabled = await getBooleanSetting('app.adminJobAlerts', true);
       const io = req.app.get('io');
-      if (io) {
-        io.emit('admin:job_created', {
+      if (io && adminAlertsEnabled) {
+        io.to('admin:room').emit('admin:job_created', {
           id: job.id,
           workType: job.workType,
           workerType: job.workerType,
@@ -108,22 +110,8 @@ const createJob = async (req, res, next) => {
           createdAt: job.createdAt
         });
       }
-
-      await prisma.auditLog.create({
-        data: {
-          adminId: farmerId,
-          action: 'job_posted',
-          targetId: job.id,
-          details: {
-            workType: job.workType,
-            payPerDay: job.payPerDay,
-            workersNeeded: job.workersNeeded,
-            village: job.farmer?.village
-          }
-        }
-      });
     } catch (adminAlertErr) {
-      logger.warn('Could not record admin job alert', { message: adminAlertErr.message });
+      logger.warn('Could not emit admin job alert', { message: adminAlertErr.message });
     }
 
     if (hasWorkerIds) {
@@ -179,27 +167,29 @@ const createJob = async (req, res, next) => {
 
     // ── Smart Worker Matching ─────────────────────────────────────────
     // Find available workers near the farm that have matching skills.
-    // Only those workers receive the socket notification — not everyone.
+    // Always run matching + DB/push notifications even if io isn't attached.
     const io = req.app.get('io');
-    if (io) {
-      try {
-        const matchedWorkers = await matchWorkers({
-          farmerId,
-          radiusKm: job.radiusKm,
-          workType,
-          workerType,
-          workersNeeded,           // ← required for group size filtering
-          farmLatitude: finalLatitude ? parseFloat(finalLatitude) : null,
-          farmLongitude: finalLongitude ? parseFloat(finalLongitude) : null,
-        });
+    try {
+      const matchedWorkers = await matchWorkers({
+        farmerId,
+        radiusKm: job.radiusKm,
+        workType,
+        workerType,
+        workersNeeded,           // ← required for group size filtering
+        farmLatitude: finalLatitude ? parseFloat(finalLatitude) : null,
+        farmLongitude: finalLongitude ? parseFloat(finalLongitude) : null,
+      });
 
-        logger.info(`Job ${job.id}: matched ${matchedWorkers.length} workers`, { workType, workerType });
+      logger.info(`Job ${job.id}: matched ${matchedWorkers.length} workers`, { workType, workerType });
 
-        // Emit to each matched worker's personal room (they join it on connect)
+      // Emit to each matched worker's personal room (they join it on connect)
+      if (io) {
         matchedWorkers.forEach((worker) => {
           io.to(`user:${worker.id}`).emit('job:new-offer', {
             jobId: job.id,
             workType: job.workType,
+            workerType: job.workerType,
+            groupId: worker.groupId || null,
             payPerDay: job.payPerDay,
             farmAddress: job.farmAddress,
             farmLatitude: job.farmLatitude,
@@ -211,13 +201,13 @@ const createJob = async (req, res, next) => {
             workersNeeded: job.workersNeeded,
           });
         });
-
-        // 📲 Send push notification to matched workers (even if app is closed)
-        await notifyWorkersNewJob(matchedWorkers, job);
-      } catch (matchErr) {
-        // Matching errors should not fail the job creation
-        logger.error('Worker matching error (job still created)', { message: matchErr.message });
       }
+
+      // 📲 Send push notification to matched workers (even if app is closed)
+      await notifyWorkersNewJob(matchedWorkers, job);
+    } catch (matchErr) {
+      // Matching errors should not fail the job creation
+      logger.error('Worker matching error (job still created)', { message: matchErr.message });
     }
 
     res.status(201).json({

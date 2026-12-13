@@ -1,128 +1,208 @@
-import { api } from '../api.js';
+import { api, escapeHtml } from '../api.js';
 
-let allAttendance = [];
+let allLogs = [];
 let sortField = 'createdAt';
 let sortOrder = 'desc';
+let searchTerm = '';
+let shiftFilter = '';
 
-export async function loadAttendance() {
-  const el = document.getElementById('page-attendance');
-  el.innerHTML = `
-    <div class="section-header">
-      <div class="section-title">Attendance Records</div>
-      <div class="section-controls">
-        <button class="btn btn-outline btn-sm" id="exportAttendanceCsvBtn">⬇ Export CSV</button>
-      </div>
+function formatDuration(checkIn, checkOut) {
+  if (!checkIn) return '—';
+  const start = new Date(checkIn).getTime();
+  const end = checkOut ? new Date(checkOut).getTime() : Date.now();
+  const mins = Math.max(0, Math.round((end - start) / 60000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return checkOut ? `${h}h ${m}m` : `${h}h ${m}m (live)`;
+}
+
+export async function loadAttendance(container) {
+  if (!container) container = document.getElementById('page-attendance');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div id="attKpis" class="kpi-strip" style="margin-bottom:18px;">
+      <div class="stat-card"><div class="stat-label">Total Check-Ins</div><div class="stat-value" id="aKpiTotal">—</div></div>
+      <div class="stat-card"><div class="stat-label">Active Shifts Now</div><div class="stat-value" id="aKpiActive" style="color:var(--primary);">—</div></div>
+      <div class="stat-card"><div class="stat-label">Completed Shifts</div><div class="stat-value" id="aKpiDone" style="color:var(--info);">—</div></div>
+      <div class="stat-card"><div class="stat-label">Avg Shift Duration</div><div class="stat-value" id="aKpiAvg" style="color:var(--accent);">—</div></div>
     </div>
-    <div class="table-wrap">
-      <div class="table-scroll">
+
+    <div class="card">
+      <div class="card-header" style="flex-wrap:wrap;gap:12px;">
+        <div>
+          <h3 style="margin:0;">GPS Attendance &amp; Field Shift Logs</h3>
+          <span style="font-size:12px;color:var(--text-muted);">Live geofenced worker check-in and check-out telemetry</span>
+        </div>
+        <div class="filters-bar" style="margin:0;">
+          <input id="attSearch" class="search-input" type="search" placeholder="Search worker, job, status..." value="${escapeHtml(searchTerm)}" />
+          <select id="attStatusFilter" class="filter-select">
+            <option value="">All Shifts</option>
+            <option value="active">Active (On Site)</option>
+            <option value="completed">Checked Out</option>
+          </select>
+          <button id="exportAttendanceCsvBtn" class="btn btn-sm btn-secondary" type="button">📥 Export CSV</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
         <table>
-          <thead><tr>
-            <th class="sort-header" data-sort="worker">Worker <span id="sort-worker-icon">↕</span></th>
-            <th>Phone</th>
-            <th>Job Type</th>
-            <th>Farm Address</th>
-            <th class="sort-header" data-sort="checkIn">Check-In <span id="sort-checkIn-icon">↕</span></th>
-            <th class="sort-header" data-sort="checkOut">Check-Out <span id="sort-checkOut-icon">↕</span></th>
-            <th class="sort-header" data-sort="createdAt">Date <span id="sort-createdAt-icon">↕</span></th>
-          </tr></thead>
-          <tbody id="attendanceBody"><tr><td colspan="7" class="table-loading"><div class="spinner"></div></td></tr></tbody>
+          <thead>
+            <tr>
+              <th data-asort="worker" style="cursor:pointer;">Worker</th>
+              <th>Job</th>
+              <th data-asort="checkIn" style="cursor:pointer;">Check-In</th>
+              <th data-asort="checkOut" style="cursor:pointer;">Check-Out</th>
+              <th>Duration</th>
+              <th>Shift State</th>
+              <th data-asort="createdAt" style="cursor:pointer;">Date</th>
+            </tr>
+          </thead>
+          <tbody id="attendanceBody">
+            <tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted);">Loading attendance logs...</td></tr>
+          </tbody>
         </table>
       </div>
-    </div>`;
+    </div>
+  `;
 
-  el.querySelector('#exportAttendanceCsvBtn').addEventListener('click', exportAttendanceCsv);
-
-  el.querySelectorAll('.sort-header').forEach(header => {
-    header.addEventListener('click', () => {
-      const field = header.dataset.sort;
-      if (sortField === field) {
-        sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
-      } else {
-        sortField = field;
-        sortOrder = 'asc';
-      }
-      renderAttendance();
-    });
+  document.getElementById('attSearch')?.addEventListener('input', (e) => {
+    searchTerm = e.target.value.trim().toLowerCase();
+    renderAttendanceTable();
+  });
+  document.getElementById('attStatusFilter')?.addEventListener('change', (e) => {
+    shiftFilter = e.target.value;
+    renderAttendanceTable();
+  });
+  document.getElementById('exportAttendanceCsvBtn')?.addEventListener('click', exportAttendanceCsv);
+  document.querySelectorAll('th[data-asort]').forEach((th) => {
+    th.onclick = () => {
+      const f = th.dataset.asort;
+      if (sortField === f) sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+      else { sortField = f; sortOrder = 'desc'; }
+      renderAttendanceTable();
+    };
   });
 
   try {
-    const data = await api.getAttendance();
-    allAttendance = data.records || [];
-    renderAttendance();
-  } catch (e) {
-    document.getElementById('attendanceBody').innerHTML = `<tr><td colspan="7" class="table-empty">❌ ${e.message}</td></tr>`;
+    const res = await api.getAttendance();
+    allLogs = res.records || res.attendance || res.data || [];
+    updateAttendanceKpis();
+    renderAttendanceTable();
+  } catch (err) {
+    const tbody = document.getElementById('attendanceBody');
+    if (tbody) tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger);text-align:center;padding:24px;">Error: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
-function renderAttendance() {
-  const sorted = [...allAttendance].sort((a, b) => {
-    let valA, valB;
-    if (sortField === 'worker') {
-      valA = a.worker?.name || '';
-      valB = b.worker?.name || '';
-    } else if (sortField === 'checkIn') {
-      valA = a.checkIn ? new Date(a.checkIn) : new Date(0);
-      valB = b.checkIn ? new Date(b.checkIn) : new Date(0);
-    } else if (sortField === 'checkOut') {
-      valA = a.checkOut ? new Date(a.checkOut) : new Date(0);
-      valB = b.checkOut ? new Date(b.checkOut) : new Date(0);
-    } else if (sortField === 'createdAt') {
-      valA = new Date(a.createdAt || 0);
-      valB = new Date(b.createdAt || 0);
-    } else {
-      valA = a[sortField] || '';
-      valB = b[sortField] || '';
-    }
+function getTimes(l) {
+  return {
+    ci: l.checkInTime || l.checkIn || null,
+    co: l.checkOutTime || l.checkOut || null,
+  };
+}
 
-    if (typeof valA === 'string') {
-      return sortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-    } else {
-      return sortOrder === 'asc' ? valA - valB : valB - valA;
+function updateAttendanceKpis() {
+  const total = allLogs.length;
+  const active = allLogs.filter((l) => { const t = getTimes(l); return t.ci && !t.co; }).length;
+  const done = allLogs.filter((l) => { const t = getTimes(l); return t.ci && t.co; });
+  let avgStr = '—';
+  if (done.length) {
+    const totalMins = done.reduce((acc, l) => {
+      const t = getTimes(l);
+      return acc + Math.max(0, (new Date(t.co) - new Date(t.ci)) / 60000);
+    }, 0);
+    const avgM = Math.round(totalMins / done.length);
+    avgStr = `${Math.floor(avgM / 60)}h ${avgM % 60}m`;
+  }
+
+  const set = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
+  set('aKpiTotal', total);
+  set('aKpiActive', active);
+  set('aKpiDone', done.length);
+  set('aKpiAvg', avgStr);
+}
+
+function renderAttendanceTable() {
+  const tbody = document.getElementById('attendanceBody');
+  if (!tbody) return;
+
+  let rows = allLogs.filter((l) => {
+    const t = getTimes(l);
+    const isActive = Boolean(t.ci && !t.co);
+    if (shiftFilter === 'active' && !isActive) return false;
+    if (shiftFilter === 'completed' && isActive) return false;
+    if (searchTerm) {
+      const hay = `${l.worker?.name || ''} ${l.worker?.phone || ''} ${l.job?.workType || ''} ${l.status || ''}`.toLowerCase();
+      if (!hay.includes(searchTerm)) return false;
     }
+    return true;
   });
 
-  // Update sort icons after DOM elements are drawn
-  setTimeout(() => {
-    document.querySelectorAll('.sort-header span').forEach(span => {
-      span.textContent = '↕';
-      span.style.color = 'var(--text-dim)';
-    });
-    const activeIcon = document.getElementById(`sort-${sortField}-icon`);
-    if (activeIcon) {
-      activeIcon.textContent = sortOrder === 'asc' ? '↑' : '↓';
-      activeIcon.style.color = 'var(--primary)';
-    }
-  }, 0);
+  rows.sort((a, b) => {
+    const ta = getTimes(a);
+    const tb = getTimes(b);
+    let va, vb;
+    if (sortField === 'worker') { va = (a.worker?.name || '').toLowerCase(); vb = (b.worker?.name || '').toLowerCase(); }
+    else if (sortField === 'checkIn') { va = new Date(ta.ci || 0).getTime(); vb = new Date(tb.ci || 0).getTime(); }
+    else if (sortField === 'checkOut') { va = new Date(ta.co || 0).getTime(); vb = new Date(tb.co || 0).getTime(); }
+    else { va = new Date(a.createdAt || ta.ci || 0).getTime(); vb = new Date(b.createdAt || tb.ci || 0).getTime(); }
+    if (va < vb) return sortOrder === 'asc' ? -1 : 1;
+    if (va > vb) return sortOrder === 'asc' ? 1 : -1;
+    return 0;
+  });
 
-  const rows = sorted.map(r => `
-    <tr>
-      <td><strong style="${r.worker?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${r.worker?.id ? `window._inspectUser('${r.worker.id}')` : ''}">${r.worker?.name || '—'}</strong></td>
-      <td style="color:var(--text-muted)">${r.worker?.phone || '—'}</td>
-      <td style="${r.job?.id ? 'cursor:pointer;text-decoration:underline' : ''}" onclick="${r.job?.id ? `window._inspectJob('${r.job.id}')` : ''}">${r.job?.workType || '—'}</td>
-      <td style="color:var(--text-muted);font-size:13px">${r.job?.farmAddress || '—'}</td>
-      <td>${r.checkIn ? new Date(r.checkIn).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '—'}</td>
-      <td>${r.checkOut ? new Date(r.checkOut).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '<span style="color:var(--warning)">Not out</span>'}</td>
-      <td style="color:var(--text-muted);font-size:13px">${new Date(r.createdAt).toLocaleDateString()}</td>
-    </tr>`).join('') || `<tr><td colspan="7" class="table-empty">No attendance records.</td></tr>`;
-  
-  document.getElementById('attendanceBody').innerHTML = rows;
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted);">No attendance logs match your filters.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map((l) => {
+    const t = getTimes(l);
+    const ci = t.ci ? new Date(t.ci).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
+    const co = t.co ? new Date(t.co).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
+    const dt = (l.createdAt || t.ci) ? new Date(l.createdAt || t.ci).toLocaleDateString('en-IN') : '—';
+    const isActive = Boolean(t.ci && !t.co);
+    const badge = isActive
+      ? '<span class="badge badge-green">● Active On-Site</span>'
+      : t.co
+        ? '<span class="badge badge-blue">Checked Out</span>'
+        : `<span class="badge badge-gray">${escapeHtml(l.status || 'logged')}</span>`;
+
+    return `
+      <tr>
+        <td>
+          <strong>${escapeHtml(l.worker?.name || 'Worker')}</strong>
+          <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(l.worker?.phone || '')}</div>
+        </td>
+        <td><span style="font-size:12px;">${escapeHtml(l.job?.workType || l.job?.title || 'Field Shift')}</span></td>
+        <td><span class="mono" style="font-size:12px;">${escapeHtml(ci)}</span></td>
+        <td><span class="mono" style="font-size:12px;">${escapeHtml(co)}</span></td>
+        <td><strong>${escapeHtml(formatDuration(t.ci, t.co))}</strong></td>
+        <td>${badge}</td>
+        <td style="font-size:12px;color:var(--text-muted);">${escapeHtml(dt)}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 function exportAttendanceCsv() {
-  const rows = [['Worker', 'Phone', 'Job Type', 'Farm Address', 'Check-In', 'Check-Out', 'Date']];
-  allAttendance.forEach(r => rows.push([
-    `"${(r.worker?.name || '').replace(/"/g, '""')}"`,
-    `"${r.worker?.phone || ''}"`,
-    `"${(r.job?.workType || '').replace(/"/g, '""')}"`,
-    `"${(r.job?.farmAddress || '').replace(/"/g, '""')}"`,
-    r.checkIn ? `"${new Date(r.checkIn).toLocaleString()}"` : '',
-    r.checkOut ? `"${new Date(r.checkOut).toLocaleString()}"` : '',
-    `"${new Date(r.createdAt).toLocaleDateString()}"`
-  ]));
-  const csv = rows.map(r => r.join(',')).join('\n');
+  const header = ['ID', 'Worker', 'Job', 'CheckIn', 'CheckOut', 'Status'];
+  const lines = [header.join(',')];
+  allLogs.forEach((l) => {
+    const t = getTimes(l);
+    lines.push([
+      l.id,
+      l.worker?.name || '',
+      l.job?.workType || '',
+      t.ci || '',
+      t.co || '',
+      l.status || '',
+    ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+  });
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
-  a.href = `data:text/csv,${encodeURIComponent(csv)}`;
-  a.download = `attendance_${Date.now()}.csv`;
+  a.href = URL.createObjectURL(blob);
+  a.download = `dinasari_attendance_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
-  window.showToast('CSV exported');
 }

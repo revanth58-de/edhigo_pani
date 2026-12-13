@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { adminAuth, adminRateLimiter, adminLogin } = require('../middleware/admin.middleware');
+const { adminAuth, adminRateLimiter, adminLogin, requireAdminRole } = require('../middleware/admin.middleware');
 const {
   getStats, invalidateStats, getActivity,
-  getUsers, updateUser, deleteUser, suspendUser,
-  getJobs, updateJob,
+  getUsers, getUserById, updateUser, deleteUser, suspendUser,
+  getJobs, getJobById, updateJob,
   getPayments, updatePayment,
   getAttendance, getRatings, getGroups,
   getAuditLogs, getSettlements, settlePayment,
@@ -24,47 +24,53 @@ router.use(adminRateLimiter);
 // All routes protected by JWT (or legacy x-admin-secret header during transition)
 router.use(adminAuth);
 
+const ANY_ADMIN     = requireAdminRole(['super_admin', 'finance_admin', 'support_admin']);
+const FINANCE_ADMIN = requireAdminRole(['super_admin', 'finance_admin']);
+const SUPPORT_ADMIN = requireAdminRole(['super_admin', 'support_admin']);
+const SUPER_ADMIN   = requireAdminRole(['super_admin']);
 
-router.get('/stats', getStats);
-router.post('/stats/invalidate', invalidateStats);
-router.get('/stats/activity', getActivity);
-router.get('/audit', getAuditLogs);
-router.get('/alerts', getAdminAlerts);
+router.get('/stats', ANY_ADMIN, getStats);
+router.post('/stats/invalidate', SUPER_ADMIN, invalidateStats);
+router.get('/stats/activity', ANY_ADMIN, getActivity);
+router.get('/audit', FINANCE_ADMIN, getAuditLogs);
+router.get('/alerts', ANY_ADMIN, getAdminAlerts);
 
-router.get('/users', getUsers);
-router.patch('/users/:id', updateUser);
-router.patch('/users/:id/suspend', suspendUser);  // A3: toggle suspend/reinstate
-router.delete('/users/:id', deleteUser);           // S4: now soft-deletes
+router.get('/users', SUPPORT_ADMIN, getUsers);
+router.get('/users/:id', SUPPORT_ADMIN, getUserById);
+router.patch('/users/:id', SUPPORT_ADMIN, updateUser);
+router.patch('/users/:id/suspend', SUPPORT_ADMIN, suspendUser);  // A3: toggle suspend/reinstate
+router.delete('/users/:id', SUPPORT_ADMIN, deleteUser);           // S4: now soft-deletes
 
-router.get('/jobs', getJobs);
-router.patch('/jobs/:id', updateJob);
+router.get('/jobs', SUPPORT_ADMIN, getJobs);
+router.get('/jobs/:id', SUPPORT_ADMIN, getJobById);
+router.patch('/jobs/:id', SUPPORT_ADMIN, updateJob);
 
-router.get('/payments', getPayments);
-router.patch('/payments/:id', updatePayment);
+router.get('/payments', FINANCE_ADMIN, getPayments);
+router.patch('/payments/:id', FINANCE_ADMIN, updatePayment);
 
-router.get('/settlements', getSettlements);
-router.post('/settlements/:id/settle', settlePayment);
+router.get('/settlements', FINANCE_ADMIN, getSettlements);
+router.post('/settlements/:id/settle', FINANCE_ADMIN, settlePayment);
 
-router.get('/attendance', getAttendance);
-router.get('/ratings', getRatings);
-router.get('/groups', getGroups);
+router.get('/attendance', SUPPORT_ADMIN, getAttendance);
+router.get('/ratings', SUPPORT_ADMIN, getRatings);
+router.get('/groups', SUPER_ADMIN, getGroups);
 
 // Disputes Admin endpoints
-router.get('/disputes', getDisputes);
-router.patch('/disputes/:id', updateDisputeStatus);
+router.get('/disputes', SUPPORT_ADMIN, getDisputes);
+router.patch('/disputes/:id', SUPPORT_ADMIN, updateDisputeStatus);
 
 // Machinery Admin endpoints
-router.get('/machinery', getMachinery);
-router.patch('/machinery/:id', updateMachinery);
-router.delete('/machinery/:id', deleteMachinery);
-router.get('/machinery-bookings', getMachineryBookings);
+router.get('/machinery', SUPPORT_ADMIN, getMachinery);
+router.patch('/machinery/:id', SUPPORT_ADMIN, updateMachinery);
+router.delete('/machinery/:id', SUPPORT_ADMIN, deleteMachinery);
+router.get('/machinery-bookings', SUPPORT_ADMIN, getMachineryBookings);
 
 // Broadcast & Notifications Admin endpoints
-router.get('/notifications', getNotifications);
-router.post('/notifications/broadcast', sendBroadcastNotification);
+router.get('/notifications', SUPPORT_ADMIN, getNotifications);
+router.post('/notifications/broadcast', SUPPORT_ADMIN, sendBroadcastNotification);
 
 // System Settings Control endpoints
-router.get('/settings', getSettings);
-router.patch('/settings', updateSettings);
+router.get('/settings', FINANCE_ADMIN, getSettings);
+router.patch('/settings', FINANCE_ADMIN, updateSettings);
 
 module.exports = router;

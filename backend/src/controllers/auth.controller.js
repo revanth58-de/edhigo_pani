@@ -8,6 +8,7 @@ const { sendOTPWhatsapp } = require('../services/whatsappService');
 const { logger } = require('../middleware/errorHandler');
 const { UserRole, Gender, Language } = require('../config/enums'); // D1
 const { isValidPhotoUrl } = require('../utils/urlGuard');
+const { getBooleanSetting } = require('../services/settingsHelper');
 
 // Developer flag: show OTP on screen instead of dispatching via SMS/WhatsApp
 const SHOW_OTP_ON_SCREEN = process.env.SHOW_OTP_ON_SCREEN === 'true';
@@ -191,19 +192,24 @@ const sendOTP = async (req, res, next) => {
 
     logger.info('OTP saved', { isExistingUser });
 
-    // Attempt real SMS/WhatsApp delivery via SMS Gateway (SMS_API / Renflair / Fast2SMS)
-    sendOTPSms(phone, otp).then((smsSent) => {
-      if (smsSent) {
-        logger.info('OTP dispatched successfully via SMS Gateway', { phone });
-      } else {
-        logger.info('SMS gateway not sent — trying secondary WhatsApp provider', { phone });
-        sendOTPWhatsapp(phone, otp).catch((err) => {
-          logger.warn('Secondary WhatsApp dispatch skipped', { message: err.message, phone });
-        });
-      }
-    }).catch((err) => {
-      logger.error('Background SMS dispatch error', { message: err.message, phone });
-    });
+    // Attempt real SMS/WhatsApp delivery via SMS Gateway (if enabled by admin setting)
+    const externalNotificationsEnabled = await getBooleanSetting('app.notificationsEnabled', true);
+    if (externalNotificationsEnabled) {
+      sendOTPSms(phone, otp).then((smsSent) => {
+        if (smsSent) {
+          logger.info('OTP dispatched successfully via SMS Gateway', { phone });
+        } else {
+          logger.info('SMS gateway not sent — trying secondary WhatsApp provider', { phone });
+          sendOTPWhatsapp(phone, otp).catch((err) => {
+            logger.warn('Secondary WhatsApp dispatch skipped', { message: err.message, phone });
+          });
+        }
+      }).catch((err) => {
+        logger.error('Background SMS dispatch error', { message: err.message, phone });
+      });
+    } else {
+      logger.info('External SMS/WhatsApp OTP dispatch skipped (disabled by admin setting)', { phone });
+    }
 
     const responsePayload = {
       message: 'OTP sent successfully',

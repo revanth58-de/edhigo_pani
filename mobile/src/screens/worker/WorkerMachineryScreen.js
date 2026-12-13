@@ -20,6 +20,7 @@ import * as Location from 'expo-location';
 import { colors } from '../../theme/colors';
 import { useTranslation } from '../../i18n';
 import useAuthStore from '../../store/authStore';
+import useConfigStore from '../../store/configStore';
 import { machineryService } from '../../services/api/machineryService';
 import GlassCard from '../../components/GlassCard';
 import CustomLoader from '../../components/CustomLoader';
@@ -40,6 +41,7 @@ const MACHINE_TYPES = [
 const WorkerMachineryScreen = ({ navigation }) => {
   const { t, language } = useTranslation();
   const { user } = useAuthStore();
+  const machineryBaseRates = useConfigStore((state) => state.machineryBaseRates);
 
   const [activeTab, setActiveTab] = useState('listings'); // 'listings' | 'bookings'
   const [listings, setListings] = useState([]);
@@ -110,7 +112,8 @@ const WorkerMachineryScreen = ({ navigation }) => {
 
   const handleRegister = async () => {
     const trimmedName = name.trim();
-    const rate = parseFloat(pricePerHour);
+    const suggestedRate = Number(machineryBaseRates?.[type]) || 0;
+    const rate = pricePerHour.trim() ? parseFloat(pricePerHour) : suggestedRate;
 
     if (!trimmedName) {
       Alert.alert(t('common.error'), t('machinery.nameRequired'));
@@ -283,7 +286,11 @@ const WorkerMachineryScreen = ({ navigation }) => {
                   <Text style={styles.inputLabel}>{t('machinery.hourlyRate')}</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="e.g. 800"
+                    placeholder={
+                      machineryBaseRates?.[type]
+                        ? `e.g. ${machineryBaseRates[type]} (Suggested: ₹${machineryBaseRates[type]}/hr)`
+                        : 'e.g. 800'
+                    }
                     placeholderTextColor="#94A3B8"
                     keyboardType="numeric"
                     value={pricePerHour}

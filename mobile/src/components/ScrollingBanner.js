@@ -23,7 +23,7 @@ const BANNERS = [
     subtitle: 'Complete 5 jobs this week to get a bonus.',
     icon: 'trending-up',
     colors: ['#2D6A4F', '#40916C'],
-    image: 'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?q=80&w=800&auto=format&fit=crop',
+    image: require('../../assets/work_types/land_prep.jpg'),
   },
   {
     id: '2',
@@ -31,7 +31,7 @@ const BANNERS = [
     subtitle: 'Farmers in Guntur are looking for workers.',
     icon: 'location-on',
     colors: ['#ECAE40', '#F4A261'],
-    image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=400&auto=format&fit=crop',
+    image: require('../../assets/work_types/harvesting.jpg'),
   },
   {
     id: '3',
@@ -39,7 +39,7 @@ const BANNERS = [
     subtitle: 'Always verify the OTP before starting work.',
     icon: 'security',
     colors: ['#1B4332', '#2D6A4F'],
-    image: 'https://images.unsplash.com/photo-1589923188900-85dae523342b?q=80&w=400&auto=format&fit=crop',
+    image: require('../../assets/work_types/const_masonry.jpg'),
   },
 ];
 
@@ -63,7 +63,7 @@ const ScrollingBanner = () => {
   const renderItem = ({ item }) => (
     <View style={styles.cardContainer}>
       <TouchableOpacity activeOpacity={0.9} style={styles.card}>
-        <Image source={{ uri: item.image }} style={styles.cardImage} />
+        <Image source={typeof item.image === 'string' ? { uri: item.image } : item.image} style={styles.cardImage} />
         <LinearGradient
           colors={['transparent', 'rgba(0,0,0,0.8)']}
           style={styles.gradientOverlay}

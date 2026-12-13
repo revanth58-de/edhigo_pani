@@ -5,17 +5,21 @@ let settingsData = {};
 export async function loadSettings() {
   const el = document.getElementById('page-settings');
   el.innerHTML = `
-    <div class="section-header">
-      <div>
-        <div class="section-title">System Settings &amp; <span style="color:var(--primary)">Control Panel</span></div>
-        <div class="section-sub">Configure wages, minimum wage policy, rental commissions, location telemetry parameters, and core mobile client features.</div>
+    <div class="page-toolbar">
+      <div class="pill-tabs" id="settingsPillTabs" style="margin-bottom:0;">
+        <button type="button" class="pill-tab active" data-tab="all">All Settings</button>
+        <button type="button" class="pill-tab" data-tab="wages">🌾 Wages &amp; Crops</button>
+        <button type="button" class="pill-tab" data-tab="construction">🏗️ Construction &amp; Trades</button>
+        <button type="button" class="pill-tab" data-tab="machinery">🚜 Machinery Rents</button>
+        <button type="button" class="pill-tab" data-tab="platform">⚙️ Platform &amp; Telemetry</button>
       </div>
-      <div class="section-controls">
-        <button class="btn btn-primary" id="saveSettingsBtn">💾 Save Configuration</button>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span id="settingsDirtyBadge" class="badge badge-amber" style="display:none;">● Unsaved changes</span>
+        <button class="btn btn-primary btn-sm" id="saveSettingsBtn">💾 Save Configuration</button>
       </div>
     </div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(380px, 1fr));gap:20px;margin-bottom:20px;align-items:stretch">
       <!-- Wages and Crop Rates -->
       <div class="card" style="padding:24px">
         <div style="font-size:16px;font-weight:800;color:var(--primary);margin-bottom:16px;display:flex;align-items:center;gap:8px">
@@ -68,8 +72,50 @@ export async function loadSettings() {
         </div>
       </div>
 
+      <!-- Rents and Machinery -->
+      <div class="card" style="padding:24px">
+        <div style="font-size:16px;font-weight:800;color:var(--accent);margin-bottom:16px;display:flex;align-items:center;gap:8px">
+          <span>🚜</span> Machinery &amp; Rental Rates
+        </div>
+        <div class="form-group" style="margin-bottom:16px">
+          <label class="form-label" style="font-size:12px;color:var(--text-dim)">Platform Rental Commission (%)</label>
+          <input type="number" class="form-input" id="machineryCommission" style="margin-top:6px" placeholder="10" />
+        </div>
+        <div style="border-top:1px solid var(--glass-border);padding-top:16px">
+          <div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:12px">Standard Machine Base Rates (₹/hr)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🚜 Tractor</label>
+              <input type="number" class="form-input" id="rentTractor" style="margin-top:4px" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🌾 Harvester</label>
+              <input type="number" class="form-input" id="rentHarvester" style="margin-top:4px" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px;color:var(--text-muted)">💧 Pump Set</label>
+              <input type="number" class="form-input" id="rentPump" style="margin-top:4px" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px;color:var(--text-muted)">⚙️ Plough</label>
+              <input type="number" class="form-input" id="rentPlough" style="margin-top:4px" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🌿 Sprayer</label>
+              <input type="number" class="form-input" id="rentSprayer" style="margin-top:4px" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🔧 Thresher</label>
+              <input type="number" class="form-input" id="rentThresher" style="margin-top:4px" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:20px">
       <!-- Construction & Skilled Trades Wage Rates -->
-      <div class="card" style="padding:24px;grid-column:1 / -1">
+      <div class="card" style="padding:24px">
         <div style="font-size:16px;font-weight:800;color:#F59E0B;margin-bottom:16px;display:flex;align-items:center;gap:8px">
           <span>🏗️</span> Construction &amp; Skilled Labour Standard Rates (₹/day)
         </div>
@@ -216,49 +262,9 @@ export async function loadSettings() {
           </div>
         </div>
       </div>
-
-      <!-- Rents and Machinery -->
-      <div class="card" style="padding:24px">
-        <div style="font-size:16px;font-weight:800;color:var(--accent);margin-bottom:16px;display:flex;align-items:center;gap:8px">
-          <span>🚜</span> Machinery &amp; Rental Rates
-        </div>
-        <div class="form-group" style="margin-bottom:16px">
-          <label class="form-label" style="font-size:12px;color:var(--text-dim)">Platform Rental Commission (%)</label>
-          <input type="number" class="form-input" id="machineryCommission" style="margin-top:6px" placeholder="10" />
-        </div>
-        <div style="border-top:1px solid var(--glass-border);padding-top:16px">
-          <div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:12px">Standard Machine Base Rates (₹/hr)</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-            <div class="form-group">
-              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🚜 Tractor</label>
-              <input type="number" class="form-input" id="rentTractor" style="margin-top:4px" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🌾 Harvester</label>
-              <input type="number" class="form-input" id="rentHarvester" style="margin-top:4px" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" style="font-size:11px;color:var(--text-muted)">💧 Pump Set</label>
-              <input type="number" class="form-input" id="rentPump" style="margin-top:4px" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" style="font-size:11px;color:var(--text-muted)">⚙️ Plough</label>
-              <input type="number" class="form-input" id="rentPlough" style="margin-top:4px" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🌿 Sprayer</label>
-              <input type="number" class="form-input" id="rentSprayer" style="margin-top:4px" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" style="font-size:11px;color:var(--text-muted)">🔧 Thresher</label>
-              <input type="number" class="form-input" id="rentThresher" style="margin-top:4px" />
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
 
-    <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:20px;margin-bottom:20px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:20px;margin-bottom:20px;align-items:stretch">
       <!-- App Rules & Telemetry -->
       <div class="card" style="padding:24px">
         <div style="font-size:16px;font-weight:800;color:#fff;margin-bottom:16px;display:flex;align-items:center;gap:8px">
@@ -321,6 +327,68 @@ export async function loadSettings() {
       </div>
     </div>
   `;
+
+  // Interactive Settings Tabs & Unsaved Changes Indicator
+  const cards = Array.from(el.querySelectorAll('.card'));
+  cards.forEach((card) => {
+    const txt = (card.textContent || '').toLowerCase();
+    if (txt.includes('construction') || txt.includes('specialist roles')) {
+      card.dataset.stab = 'construction';
+    } else if (txt.includes('machinery') || txt.includes('rental rates')) {
+      card.dataset.stab = 'machinery';
+    } else if (txt.includes('telemetry') || txt.includes('system flags') || txt.includes('maintenance mode')) {
+      card.dataset.stab = 'platform';
+    } else {
+      card.dataset.stab = 'wages';
+    }
+  });
+
+  const navWrap = el.querySelector('#settingsPillTabs');
+  const applySettingsTab = (tab) => {
+    navWrap?.querySelectorAll('.pill-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    cards.forEach((card) => {
+      const show = tab === 'all' || card.dataset.stab === tab;
+      card.style.display = show ? '' : 'none';
+    });
+    Array.from(el.children).forEach((child) => {
+      if (child.classList.contains('page-toolbar') || child.classList.contains('card')) return;
+      const childCards = Array.from(child.querySelectorAll(':scope > .card'));
+      if (childCards.length) {
+        const anyVisible = childCards.some((c) => c.style.display !== 'none');
+        child.style.display = anyVisible ? (child.style.gridTemplateColumns ? 'grid' : 'block') : 'none';
+      }
+    });
+  };
+
+  navWrap?.querySelectorAll('.pill-tab').forEach((btn) => {
+    btn.addEventListener('click', () => applySettingsTab(btn.dataset.tab));
+  });
+
+  const markDirty = () => {
+    const badge = document.getElementById('settingsDirtyBadge');
+    const saveBtn = document.getElementById('saveSettingsBtn');
+    if (badge) badge.style.display = 'inline-flex';
+    if (saveBtn) saveBtn.classList.add('btn-amber');
+  };
+  if (!el.dataset.dirtyBound) {
+    el.dataset.dirtyBound = '1';
+    el.addEventListener('input', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) markDirty();
+    });
+    el.addEventListener('change', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) markDirty();
+    });
+  }
+  const saveBtn = document.getElementById('saveSettingsBtn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', () => {
+      setTimeout(() => {
+        const badge = document.getElementById('settingsDirtyBadge');
+        if (badge) badge.style.display = 'none';
+        saveBtn.classList.remove('btn-amber');
+      }, 600);
+    });
+  }
 
   // Inject Slider CSS dynamic rules directly in DOM
   if (!document.getElementById('slider-styles')) {

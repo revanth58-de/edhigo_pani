@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
     View,
     Text,
@@ -10,9 +10,26 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
+import MapDashboard from '../../components/MapDashboard';
 
 const GroupCallScreen = ({ navigation, route }) => {
     const { job, groupId } = route?.params || {};
+
+    const farmLat = job?.farmLatitude ?? job?.latitude;
+    const farmLng = job?.farmLongitude ?? job?.longitude;
+    const hasCoords = farmLat != null && farmLng != null && !isNaN(farmLat) && !isNaN(farmLng);
+
+    const mapMarkers = hasCoords
+        ? [{
+            id: job?.id || 'farm-location',
+            latitude: Number(farmLat),
+            longitude: Number(farmLng),
+            title: job?.workType || 'Farm Location',
+            subtitle: job?.farmer?.name || 'Farmer',
+            type: 'job',
+            active: true,
+        }]
+        : [];
 
     // M14: Dial the actual farmer phone from the job object, with a safe fallback
     const handleCall = () => {
@@ -27,21 +44,32 @@ const GroupCallScreen = ({ navigation, route }) => {
     };
 
     const handleArrival = () => {
-        // Arrival alert logic would trigger navigation to G7
         navigation.navigate('GroupQRAttendance', { job, groupId, type: 'IN' });
+    };
+
+    const handleEmergency = () => {
+        Alert.alert(
+            'Emergency & Safety',
+            'Choose an immediate action:',
+            [
+                { text: 'Call Emergency (112)', style: 'destructive', onPress: () => Linking.openURL('tel:112') },
+                ...(job?.id ? [{ text: 'Raise Dispute', onPress: () => navigation.navigate('Dispute', { job }) }] : []),
+                { text: 'Cancel', style: 'cancel' },
+            ]
+        );
     };
 
     return (
         <View style={styles.container}>
             <StatusBar barStyle="dark-content" backgroundColor="#FFF" />
 
-            <View style={styles.mapPlaceholder}>
-                <View style={styles.markerContainer}>
-                    <View style={styles.farmerMarker}>
-                        <MaterialIcons name="person" size={24} color="#FFF" />
-                    </View>
-                    <Text style={styles.farmerLabel}>Farmer (Near)</Text>
-                </View>
+            <View style={styles.mapContainer}>
+                <MapDashboard
+                    markers={mapMarkers}
+                    userLocation={hasCoords ? { latitude: Number(farmLat), longitude: Number(farmLng) } : null}
+                    fullScreen={true}
+                    role="leader"
+                />
             </View>
 
             <View style={styles.footer}>
@@ -54,6 +82,9 @@ const GroupCallScreen = ({ navigation, route }) => {
                         <Text style={styles.farmerName}>
                             {job?.farmer?.name || job?.farmerName || 'Farmer'}
                         </Text>
+                        {job?.farmAddress ? (
+                            <Text style={styles.farmAddress}>{job.farmAddress}</Text>
+                        ) : null}
                     </View>
                 </View>
 
@@ -69,11 +100,11 @@ const GroupCallScreen = ({ navigation, route }) => {
                     style={styles.arriveAlert}
                     onPress={handleArrival}
                 >
-                    <Text style={styles.arriveAlertText}>I'VE ARRIVED (GO TO G7)</Text>
+                    <Text style={styles.arriveAlertText}>I'VE ARRIVED (QR CHECK-IN)</Text>
                 </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={styles.emergency}>
+            <TouchableOpacity style={styles.emergency} onPress={handleEmergency}>
                 <MaterialIcons name="warning" size={24} color="#FFF" />
             </TouchableOpacity>
         </View>
@@ -82,15 +113,13 @@ const GroupCallScreen = ({ navigation, route }) => {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#F3F4F6' },
-    mapPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    markerContainer: { alignItems: 'center' },
-    farmerMarker: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primary, justifyContent: 'center', alignItems: 'center', elevation: 4 },
-    farmerLabel: { marginTop: 4, fontWeight: 'bold', fontSize: 12, color: '#1F2937' },
+    mapContainer: { flex: 1 },
     footer: { padding: 24, backgroundColor: '#FFF', borderTopLeftRadius: 30, borderTopRightRadius: 30, elevation: 12 },
     jobBrief: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 24 },
     workIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: `${colors.primary}1A`, justifyContent: 'center', alignItems: 'center' },
     jobType: { fontSize: 18, fontWeight: 'bold', color: '#111827' },
     farmerName: { fontSize: 14, color: '#6B7280' },
+    farmAddress: { fontSize: 12, color: '#9CA3AF', marginTop: 2 },
     callButton: { height: 70, backgroundColor: colors.primary, borderRadius: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, elevation: 4 },
     callButtonText: { color: '#FFF', fontSize: 18, fontWeight: '900' },
     arriveAlert: { marginTop: 16, padding: 12, alignItems: 'center' },

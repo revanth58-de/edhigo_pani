@@ -32,7 +32,7 @@ const submitRating = async (req, res, next) => {
         }
         isMachineryBooking = true;
       }
-      
+
       // If recipient is missing and the user is NOT the farmer/owner, infer it
       if (!toUserId && !workerId && !farmerId && !rateeId) {
         if (isMachineryBooking) {
@@ -72,7 +72,7 @@ const submitRating = async (req, res, next) => {
 
     const normalizedEmoji = emoji || (normalizedStars ? starsToEmoji(normalizedStars) : null);
 
-    logger.info('Rating submission', { fromUserId, recipientId, jobId, normalizedEmoji, normalizedStars });
+    logger.info('Rating submission', { fromUserId, recipientId, jobId, isMachineryBooking, normalizedEmoji, normalizedStars });
 
     // Validation
     if (!jobId || !recipientId || !normalizedEmoji) {
@@ -98,7 +98,7 @@ const submitRating = async (req, res, next) => {
       return res.status(404).json({ error: 'Recipient user not found' });
     }
 
-    // ── Authorization & Rating flow for Machinery Booking ──
+    // ── Authorization & Persistence for Machinery Booking vs Job ──
     if (isMachineryBooking) {
       const isBookingFarmer = booking.farmerId === fromUserId;
       const isBookingOwner = booking.machinery.ownerId === fromUserId;
@@ -109,19 +109,37 @@ const submitRating = async (req, res, next) => {
         return res.status(403).json({ error: 'You can only rate users involved in this machinery booking' });
       }
 
-      // Mock/simulate rating save to bypass database constraint, since Rating database table
-      // does not support machinery bookings.
+      const duplicateBookingRating = await prisma.rating.findFirst({
+        where: { bookingId: jobId, fromUserId, toUserId: recipientId },
+      });
+      if (duplicateBookingRating) {
+        return res.status(409).json({ error: 'You have already rated this user for this machinery booking' });
+      }
+
+      const rating = await prisma.rating.create({
+        data: { bookingId: jobId, fromUserId, toUserId: recipientId, stars: normalizedStars || 5 },
+      });
+
+      const allRatings = await prisma.rating.findMany({ where: { toUserId: recipientId } });
+      const totalScore = allRatings.reduce((sum, r) => sum + r.stars, 0);
+      const avgRating = totalScore / allRatings.length;
+
+      await prisma.user.update({
+        where: { id: recipientId },
+        data: { ratingAvg: avgRating, ratingCount: allRatings.length },
+      });
+
       return res.json({
         message: 'Rating submitted successfully (Machinery Booking)',
         rating: {
-          id: 'machinery-mock-rating-id',
-          emoji: normalizedEmoji,
-          stars: normalizedStars || 5,
-          createdAt: new Date(),
+          id: rating.id,
+          emoji: starsToEmoji(rating.stars),
+          stars: rating.stars,
+          createdAt: rating.createdAt,
         },
         recipientStats: {
-          ratingAvg: toUser.ratingAvg || 5.0,
-          ratingCount: toUser.ratingCount || 1,
+          ratingAvg: avgRating,
+          ratingCount: allRatings.length,
         },
       });
     }
@@ -218,6 +236,14 @@ const getUserRatings = async (req, res, next) => {
             id: true,
             workType: true,
             createdAt: true,
+          },
+        },
+        booking: {
+          select: {
+            id: true,
+            slot: true,
+            date: true,
+            machinery: { select: { name: true, type: true } },
           },
         },
       },

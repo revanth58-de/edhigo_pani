@@ -152,6 +152,64 @@ app.use('/api/', apiLimiter);
 const qaReadOnlyMiddleware = require('./middleware/qaReadOnly');
 app.use('/api/', qaReadOnlyMiddleware);
 
+// Enforce Admin Maintenance Mode on non-admin /api routes
+const { getBooleanSetting, getSetting, getNumberSetting } = require('./services/settingsHelper');
+app.use('/api/', async (req, res, next) => {
+  if (req.path.startsWith('/admin') || req.path === '/config') {
+    return next();
+  }
+  const maintenanceMode = await getBooleanSetting('app.maintenanceMode', false);
+  if (maintenanceMode) {
+    return res.status(503).json({
+      success: false,
+      maintenanceMode: true,
+      error: 'DINASARI is currently undergoing scheduled maintenance. Please try again shortly.',
+    });
+  }
+  next();
+});
+
+// Public runtime config endpoint exposing admin-configured telemetry, commission & flags
+app.get('/api/config', async (req, res) => {
+  try {
+    const [
+      maintenanceMode,
+      notificationsEnabled,
+      telemetryPingInterval,
+      telemetryDistanceThreshold,
+      platformCommission,
+      machineryCommission,
+      machineryBaseRatesRaw,
+    ] = await Promise.all([
+      getBooleanSetting('app.maintenanceMode', false),
+      getBooleanSetting('app.notificationsEnabled', true),
+      getNumberSetting('app.telemetryPingInterval', 30),
+      getNumberSetting('app.telemetryDistanceThreshold', 20),
+      getNumberSetting('app.platformCommission', 5),
+      getNumberSetting('rents.machineryCommission', 10),
+      getSetting('rents.machineryBaseRates', '{}'),
+    ]);
+
+    let machineryBaseRates = {};
+    try { machineryBaseRates = JSON.parse(machineryBaseRatesRaw || '{}'); } catch (_) {}
+
+    res.json({
+      success: true,
+      config: {
+        maintenanceMode,
+        notificationsEnabled,
+        telemetryPingInterval,
+        telemetryDistanceThreshold,
+        platformCommission,
+        machineryCommission,
+        machineryBaseRates,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Failed to load runtime config' });
+  }
+});
+
 // ─── Routes ───
 app.use('/api/auth', authRoutes);
 app.use('/api/jobs', jobsRoutes);
@@ -587,6 +645,11 @@ if (require.main === module) {
     }
   };
   setInterval(runWorkerHeartbeat, HEARTBEAT_INTERVAL);
+
+  // ─── FIND-02: Stuck Accepted Job Cleanup ───────────────────────────────
+  // Reverts jobs stuck in 'accepted' for > 3 hours without attendance back to 'pending'.
+  const { startJobCleanupScheduler } = require('./services/jobCleanup');
+  startJobCleanupScheduler();
 
   // ─── Graceful Shutdown ──────────────────────────────────────────────────
   // Ensures active requests complete and DB connections are closed cleanly

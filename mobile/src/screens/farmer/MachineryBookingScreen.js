@@ -22,6 +22,7 @@ import GlassCard from '../../components/GlassCard';
 import useSpeech from '../../hooks/useSpeech';
 import { useTranslation } from '../../i18n';
 import useAuthStore from '../../store/authStore';
+import useConfigStore from '../../store/configStore';
 import { machineryService } from '../../services/api/machineryService';
 
 const { width } = Dimensions.get('window');
@@ -163,7 +164,10 @@ const MachineryBookingScreen = ({ navigation, route }) => {
     try {
       const formattedDate = selectedDate.toISOString().split('T')[0]; // YYYY-MM-DD
       const slotValue = timeSlots[selectedSlotIndex].value;
-      const totalAmount = currentListing.pricePerHour * timeSlots[selectedSlotIndex].hours;
+      const effectiveRate =
+        Number(currentListing.pricePerHour) ||
+        useConfigStore.getState().getMachineryBaseRate(currentListing.type || machineType);
+      const totalAmount = effectiveRate * timeSlots[selectedSlotIndex].hours;
 
       const res = await machineryService.bookMachinery({
         machineryId: currentListing.id,
@@ -233,18 +237,25 @@ const MachineryBookingScreen = ({ navigation, route }) => {
           <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
             <View style={styles.machineImageCard}>
               <Image
-                source={{
-                  uri: currentListing.photoUrl ||
-                    (machineType.toLowerCase() === 'tractor'
-                      ? 'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?q=80&w=800&auto=format&fit=crop'
-                      : 'https://images.unsplash.com/photo-1632723893457-47e3abc47526?q=80&w=800&auto=format&fit=crop'),
-                }}
+                source={
+                  currentListing.photoUrl
+                    ? { uri: currentListing.photoUrl }
+                    : machineType.toLowerCase().includes('sprayer') || machineType.toLowerCase().includes('drone')
+                      ? require('../../../assets/work_types/drone.jpg')
+                      : machineType.toLowerCase().includes('harvester')
+                        ? require('../../../assets/work_types/harvester.jpg')
+                        : require('../../../assets/work_types/land_prep.jpg')
+                }
                 style={styles.machineImage}
               />
               <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={styles.imageOverlay}>
                 <View style={styles.priceTag}>
                   <Text style={styles.priceText}>
-                    {t('machinery.pricePerHour').replace('%{price}', currentListing.pricePerHour)}
+                    {t('machinery.pricePerHour').replace(
+                      '%{price}',
+                      Number(currentListing.pricePerHour) ||
+                        useConfigStore.getState().getMachineryBaseRate(currentListing.type || machineType)
+                    )}
                   </Text>
                 </View>
               </LinearGradient>
@@ -352,7 +363,9 @@ const MachineryBookingScreen = ({ navigation, route }) => {
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>{t('machinery.estimatedTotal')}</Text>
               <Text style={styles.totalValue}>
-                ₹{(currentListing.pricePerHour * timeSlots[selectedSlotIndex].hours).toLocaleString(language === 'te' ? 'te-IN' : language === 'hi' ? 'hi-IN' : 'en-IN')}
+                ₹{((Number(currentListing.pricePerHour) ||
+                  useConfigStore.getState().getMachineryBaseRate(currentListing.type || machineType)) *
+                  timeSlots[selectedSlotIndex].hours).toLocaleString(language === 'te' ? 'te-IN' : language === 'hi' ? 'hi-IN' : 'en-IN')}
               </Text>
             </View>
             <TouchableOpacity

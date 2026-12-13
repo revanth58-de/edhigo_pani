@@ -81,9 +81,9 @@ const makePayment = async (req, res, next) => {
       }
 
       const isCompleted = method === PaymentMethod.CASH ? PaymentStatus.COMPLETED : PaymentStatus.PENDING;
-      let commissionPct = 0.05;
+      let commissionPct = 0.10;
       try {
-        const setting = await prisma.systemSetting.findUnique({ where: { key: 'app.platformCommission' } });
+        const setting = await prisma.systemSetting.findUnique({ where: { key: 'rents.machineryCommission' } });
         if (setting) {
           commissionPct = parseFloat(setting.value) / 100;
         }

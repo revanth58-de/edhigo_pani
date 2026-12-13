@@ -45,15 +45,16 @@ const SelectWorkersScreen = ({ navigation, route }) => {
   const language = useAuthStore((state) => state.language) || 'en';
 
   useEffect(() => {
+    let mounted = true;
     fetchWageRates().then((rates) => {
-      if (rates) {
-        setWageRates(rates);
-        if (!repostJob?.payPerDay && !suggestedWage) {
-          const resolved = getBenchmarkWage({ cropId, operationId, skillKeyword, rates });
-          setPayPerDay(String(resolved));
-        }
+      if (!mounted || !rates) return;
+      setWageRates(rates);
+      if (!repostJob?.payPerDay && !suggestedWage) {
+        const resolved = getBenchmarkWage({ cropId, operationId, skillKeyword, rates });
+        setPayPerDay(String(resolved));
       }
     });
+    return () => { mounted = false; };
   }, [cropId, operationId, skillKeyword, repostJob, suggestedWage]);
 
   const handleIncrement = () => {

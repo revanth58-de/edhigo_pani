@@ -190,19 +190,23 @@ model Settlement {
 
 model Rating {
   id         String   @id @default(uuid())
-  jobId      String
+  jobId      String?
+  bookingId  String?
   fromUserId String
   toUserId   String
   stars      Int      // D6: 1-5 stars only (emoji is dynamically mapped on read/write)
   createdAt  DateTime @default(now())
 
   // Relations
-  job      Job  @relation(fields: [jobId], references: [id])
+  job      Job?              @relation(fields: [jobId], references: [id])
+  booking  MachineryBooking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   fromUser User @relation("RaterRatings", fields: [fromUserId], references: [id])
   toUser   User @relation("RateeRatings", fields: [toUserId], references: [id])
 
-  @@unique([jobId, fromUserId, toUserId])  // Prevent rating the same person twice per job
-  @@index([toUserId])                      // Profile and leaderboard queries
+  @@unique([jobId, fromUserId, toUserId])     // Prevent rating the same person twice per job
+  @@unique([bookingId, fromUserId, toUserId]) // Prevent rating the same person twice per machinery booking
+  @@index([toUserId])                         // Profile and leaderboard queries
+  @@index([bookingId])
   @@map("ratings")
 }
 
@@ -414,6 +418,7 @@ model MachineryBooking {
   farmer      User         @relation("FarmerMachineryBookings", fields: [farmerId], references: [id], onDelete: Cascade)
   attendances Attendance[]
   payments    Payment[]
+  ratings     Rating[]
 
   @@index([machineryId])
   @@index([farmerId])

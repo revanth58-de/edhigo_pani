@@ -11,6 +11,7 @@ class SocketService {
     socket = null;
     _connectionFailed = false;
     _pendingRooms = [];
+    _joinedRooms = new Map();
     _listeners = {};
 
     on(event, callback) {
@@ -92,14 +93,27 @@ class SocketService {
         this.socket.on('connect', () => {
             this._connectionFailed = false;
             console.log('✅ Connected to Socket.io server');
+            const emittedKeys = new Set();
             // Flush any rooms that were requested before connection was ready
             if (this._pendingRooms.length > 0) {
                 this._pendingRooms.forEach(({ event, id }) => {
-                    this.socket.emit(event, id);
-                    console.log(`📡 (deferred) emitted ${event}:${id}`);
+                    const key = `${event}:${id}`;
+                    if (!emittedKeys.has(key)) {
+                        this.socket.emit(event, id);
+                        emittedKeys.add(key);
+                        console.log(`📡 (deferred) emitted ${key}`);
+                    }
                 });
                 this._pendingRooms = [];
             }
+            // Re-join any previously joined rooms after a reconnect
+            this._joinedRooms.forEach(({ event, id }, key) => {
+                if (!emittedKeys.has(key)) {
+                    this.socket.emit(event, id);
+                    emittedKeys.add(key);
+                    console.log(`📡 (rejoined) emitted ${key}`);
+                }
+            });
         });
 
         this.socket.on('disconnect', (reason) => {
@@ -140,47 +154,38 @@ class SocketService {
         }
         this._connectionFailed = false;
         this._pendingRooms = [];
+        this._joinedRooms.clear();
+    }
+
+    _joinRoom(event, id, roomPrefix) {
+        if (!id) return;
+        const key = `${event}:${id}`;
+        this._joinedRooms.set(key, { event, id });
+        if (this.socket?.connected) {
+            this.socket.emit(event, id);
+            console.log(`📡 Joined room: ${roomPrefix}:${id}`);
+        } else if (!this._pendingRooms.some((r) => r.event === event && r.id === id)) {
+            // Queue for when connection is ready
+            this._pendingRooms.push({ event, id });
+        }
     }
 
     joinJobRoom(jobId) {
-        if (this.socket?.connected) {
-            this.socket.emit('job:join', jobId);
-            console.log(`📡 Joined room: job:${jobId}`);
-        } else {
-            // Queue for when connection is ready
-            this._pendingRooms.push({ event: 'job:join', id: jobId });
-        }
+        this._joinRoom('job:join', jobId, 'job');
     }
 
     joinBookingRoom(bookingId) {
-        if (this.socket?.connected) {
-            this.socket.emit('booking:join', bookingId);
-            console.log(`📡 Joined room: booking:${bookingId}`);
-        } else {
-            // Queue for when connection is ready
-            this._pendingRooms.push({ event: 'booking:join', id: bookingId });
-        }
+        this._joinRoom('booking:join', bookingId, 'booking');
     }
 
     joinUserRoom(userId) {
-        if (this.socket?.connected) {
-            this.socket.emit('user:join', userId);
-            console.log(`📡 Joined room: user:${userId}`);
-        } else {
-            // Queue for when connection is ready
-            this._pendingRooms.push({ event: 'user:join', id: userId });
-        }
+        this._joinRoom('user:join', userId, 'user');
     }
 
     // ── Group Chat ───────────────────────────────────────────────────
 
     joinGroupRoom(groupId) {
-        if (this.socket?.connected) {
-            this.socket.emit('group:join', groupId);
-            console.log(`📡 Joined room: group:${groupId}`);
-        } else {
-            this._pendingRooms.push({ event: 'group:join', id: groupId });
-        }
+        this._joinRoom('group:join', groupId, 'group');
     }
 
     onGroupInvite(callback) {

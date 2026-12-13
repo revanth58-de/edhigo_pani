@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import * as Speech from 'expo-speech';
 import { colors } from '../theme/colors';
 import useAuthStore from '../store/authStore';
+import useNotificationStore from '../store/notificationStore';
+import alertSoundService from '../services/alertSoundService';
 
 const isExpoGo = Platform.OS !== 'web' && (
   Constants.appOwnership === 'expo' ||
@@ -12,8 +13,11 @@ const isExpoGo = Platform.OS !== 'web' && (
   Constants.executionEnvironment === 'storeClient'
 );
 
-const NotificationOverlay = () => {
+const NotificationOverlay = ({ navigationRef }) => {
   const user = useAuthStore(state => state.user);
+  const appLanguage = useAuthStore(state => state.language);
+  const activeBanner = useNotificationStore(state => state.activeBanner);
+  const dismissInAppBanner = useNotificationStore(state => state.dismissInAppBanner);
   const [visible, setVisible] = useState(false);
   const [notification, setNotification] = useState(null);
 
@@ -23,13 +27,9 @@ const NotificationOverlay = () => {
       setNotification({ title, body, data });
       setVisible(true);
 
-      // Play Voice-over
-      if (body) {
-        Speech.speak(body, {
-          language: user?.language === 'te' ? 'te-IN' : user?.language === 'hi' ? 'hi-IN' : 'en-IN',
-          rate: 0.9,
-          pitch: 1.0,
-        });
+      // Play voice-over via shared alertSoundService (respects app language + dedup)
+      if (body || title) {
+        alertSoundService.playNotificationAlert(title, body, data);
       }
     };
 
@@ -53,26 +53,57 @@ const NotificationOverlay = () => {
     } catch (err) {
       console.warn('Failed to bind native notification listeners:', err.message);
     }
-  }, [user?.language]);
+  }, [appLanguage, user?.language]);
 
-  if (!visible || !notification) return null;
+  const currentAlert = visible && notification ? notification : activeBanner;
+  if (!currentAlert) return null;
 
   const handleDismiss = () => {
     setVisible(false);
     setNotification(null);
-    Speech.stop(); // Stop reading if they quickly dismiss
+    dismissInAppBanner();
+    alertSoundService.stop(); // Stop reading if they quickly dismiss
+  };
+
+  const handlePrimaryAction = () => {
+    const targetScreen = currentAlert.screen || currentAlert.data?.screen;
+    const targetParams = currentAlert.params || currentAlert.data?.params || currentAlert.data;
+    handleDismiss();
+    if (targetScreen && navigationRef?.current?.navigate) {
+      navigationRef.current.navigate(targetScreen, targetParams);
+    }
   };
 
   return (
-    <Modal transparent animationType="fade" visible={visible} onRequestClose={handleDismiss}>
+    <Modal transparent animationType="fade" visible={Boolean(currentAlert)} onRequestClose={handleDismiss}>
       <View style={styles.overlay}>
         <View style={styles.card}>
           <Text style={styles.emoji}>🔔</Text>
-          <Text style={styles.title}>{notification.title || 'New Notification'}</Text>
-          <Text style={styles.body}>{notification.body}</Text>
-          
-          <TouchableOpacity style={styles.button} onPress={handleDismiss} activeOpacity={0.8}>
-            <Text style={styles.buttonText}>Got It / సరే</Text>
+          <Text style={styles.title}>{currentAlert.title || 'New Notification'}</Text>
+          <Text style={styles.body}>{currentAlert.body}</Text>
+
+          {(currentAlert.screen || currentAlert.data?.screen) ? (
+            <TouchableOpacity style={[styles.button, { marginBottom: 10 }]} onPress={handlePrimaryAction} activeOpacity={0.8}>
+              <Text style={styles.buttonText}>{currentAlert.actionLabel || 'Open'}</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          <TouchableOpacity
+            style={[
+              styles.button,
+              (currentAlert.screen || currentAlert.data?.screen) && { backgroundColor: '#E5E7EB' },
+            ]}
+            onPress={handleDismiss}
+            activeOpacity={0.8}
+          >
+            <Text
+              style={[
+                styles.buttonText,
+                (currentAlert.screen || currentAlert.data?.screen) && { color: '#374151' },
+              ]}
+            >
+              {(currentAlert.screen || currentAlert.data?.screen) ? 'Dismiss' : 'Got It / సరే'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>

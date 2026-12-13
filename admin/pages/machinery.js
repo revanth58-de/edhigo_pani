@@ -1,365 +1,380 @@
-﻿import { api } from "../api.js";
+import { api, escapeHtml } from '../api.js';
 
-let allMachinery = [];
-let allBookings = [];
-let activeTab = "inventory"; // "inventory" | "bookings"
-let page = 1;
-const PER_PAGE = 8;
-let sortField = "name";
-let sortOrder = "asc";
+let activeTab = 'inventory';
+let mPage = 1;
+let bPage = 1;
+const LIMIT = 50;
+let mFilters = { search: '', type: '', status: '' };
+let bFilters = { search: '', status: '' };
+let cachedMachinery = [];
 
-export async function loadMachinery() {
-  const el = document.getElementById("page-machinery");
-  el.innerHTML = `
-    <div class="section-header">
-      <div>
-        <div class="section-title">🚜 Machinery &amp; <span style="color:var(--primary)">Equipment Rentals</span></div>
-        <div class="section-sub">Manage farm machinery listings, hourly rates, availability, and rental bookings.</div>
-      </div>
-      <div class="section-controls">
-        <button class="btn btn-outline btn-sm" id="exportMachineryCsvBtn">⬇ Export CSV</button>
-      </div>
+function statusBadge(st) {
+  const s = String(st || '').toLowerCase();
+  if (s === 'available' || s === 'completed' || s === 'confirmed') return `<span class="badge badge-green">${escapeHtml(s)}</span>`;
+  if (s === 'booked' || s === 'in_progress' || s === 'active' || s === 'pending') return `<span class="badge badge-amber">${escapeHtml(s)}</span>`;
+  if (s === 'unavailable' || s === 'cancelled') return `<span class="badge badge-red">${escapeHtml(s)}</span>`;
+  return `<span class="badge badge-gray">${escapeHtml(s || 'unknown')}</span>`;
+}
+
+export async function loadMachinery(container) {
+  if (!container) container = document.getElementById('page-machinery');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div id="machineryKpis" class="kpi-strip" style="margin-bottom:18px;">
+      <div class="stat-card"><div class="stat-label">Total Fleet</div><div class="stat-value" id="mKpiTotal">—</div></div>
+      <div class="stat-card"><div class="stat-label">Available Now</div><div class="stat-value" id="mKpiAvail" style="color:var(--primary);">—</div></div>
+      <div class="stat-card"><div class="stat-label">Unavailable / Offline</div><div class="stat-value" id="mKpiUnavail" style="color:var(--accent);">—</div></div>
+      <div class="stat-card"><div class="stat-label">Rental Bookings</div><div class="stat-value" id="mKpiBookings" style="color:var(--info);">—</div></div>
     </div>
 
-    <!-- Tab Switcher -->
-    <div style="display:flex;gap:10px;margin-bottom:16px">
-      <button class="btn btn-sm ${activeTab === 'inventory' ? 'btn-primary' : 'btn-outline'}" id="tabInventoryBtn">🚜 Equipment Inventory (<span id="machineryCount">0</span>)</button>
-      <button class="btn btn-sm ${activeTab === 'bookings' ? 'btn-primary' : 'btn-outline'}" id="tabBookingsBtn">📋 Rental Bookings (<span id="bookingsCount">0</span>)</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+      <div class="pill-tabs" style="margin-bottom:0;">
+        <button id="tabInventoryBtn" class="pill-tab ${activeTab === 'inventory' ? 'active' : ''}" type="button">
+          🚜 Fleet Inventory (<span id="machineryCount">0</span>)
+        </button>
+        <button id="tabBookingsBtn" class="pill-tab ${activeTab === 'bookings' ? 'active' : ''}" type="button">
+          📅 Rental Bookings (<span id="bookingsCount">0</span>)
+        </button>
+      </div>
+      <button id="exportMachineryCsvBtn" class="btn btn-sm btn-secondary" type="button">📥 Export CSV</button>
     </div>
 
-    <!-- Inventory View -->
-    <div id="machineryInventoryView">
-      <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
-        <div class="search-box" style="flex:1;min-width:220px">
-          <span class="search-icon">🔍</span>
-          <input type="text" id="machinerySearch" placeholder="Search machine, model, owner name or phone..." />
+    <div id="inventoryPane" class="card" style="${activeTab === 'inventory' ? '' : 'display:none;'}">
+      <div class="card-header" style="flex-wrap:wrap;gap:12px;">
+        <h3 style="margin:0;">Registered Agricultural Machinery</h3>
+        <div class="filters-bar" style="margin:0;">
+          <input id="machinerySearch" class="search-input" type="search" placeholder="Search name, owner, phone..." value="${escapeHtml(mFilters.search)}" />
+          <select id="machineryTypeFilter" class="filter-select">
+            <option value="">All Types</option>
+            <option value="Tractor">Tractor</option>
+            <option value="Harvester">Harvester</option>
+            <option value="Pump Set">Pump Set</option>
+            <option value="Plough">Plough</option>
+            <option value="Sprayer">Sprayer</option>
+            <option value="Thresher">Thresher</option>
+          </select>
+          <select id="machineryStatusFilter" class="filter-select">
+            <option value="">All Statuses</option>
+            <option value="available">Available</option>
+            <option value="unavailable">Unavailable</option>
+          </select>
         </div>
-        <select class="filter-select" id="machineryTypeFilter">
-          <option value="">⚙️ Type: All</option>
-          <option value="Tractor">🚜 Tractor</option>
-          <option value="Harvester">🌾 Harvester</option>
-          <option value="Pump Set">💧 Pump Set</option>
-          <option value="Plough">⚙️ Plough</option>
-          <option value="Sprayer">🌿 Sprayer</option>
-          <option value="Thresher">🔧 Thresher</option>
-        </select>
-        <select class="filter-select" id="machineryStatusFilter">
-          <option value="">⚡ Status: All</option>
-          <option value="available">Available</option>
-          <option value="unavailable">Unavailable</option>
-        </select>
       </div>
-
       <div class="table-wrap">
-        <div class="table-scroll">
-          <table>
-            <thead><tr>
-              <th class="sort-header" data-sort="name">Equipment Name <span id="sort-mach-name-icon">↕</span></th>
+        <table>
+          <thead>
+            <tr>
+              <th>Machine</th>
               <th>Type</th>
-              <th>Owner / Farmer</th>
-              <th>Location</th>
-              <th class="sort-header" data-sort="pricePerHour">Rate (₹/hr) <span id="sort-mach-price-icon">↕</span></th>
-              <th>Bookings</th>
+              <th>Owner</th>
+              <th>Rate / Hr</th>
+              <th>Village / Bookings</th>
               <th>Status</th>
               <th>Actions</th>
-            </tr></thead>
-            <tbody id="machineryBody"><tr><td colspan="8" class="table-loading"><div class="spinner"></div></td></tr></tbody>
-          </table>
-        </div>
-        <div class="pagination" id="machineryPagination" style="display:none"></div>
+            </tr>
+          </thead>
+          <tbody id="machineryBody">
+            <tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted);">Loading machinery fleet...</td></tr>
+          </tbody>
+        </table>
       </div>
+      <div id="machineryPagination" class="pagination-bar" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;"></div>
     </div>
 
-    <!-- Bookings View -->
-    <div id="machineryBookingsView" style="display:none">
-      <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
-        <div class="search-box" style="flex:1;min-width:220px">
-          <span class="search-icon">🔍</span>
-          <input type="text" id="bookingSearch" placeholder="Search by farmer name, machine, or village..." />
+    <div id="bookingsPane" class="card" style="${activeTab === 'bookings' ? '' : 'display:none;'}">
+      <div class="card-header" style="flex-wrap:wrap;gap:12px;">
+        <h3 style="margin:0;">Machinery Rental Bookings</h3>
+        <div class="filters-bar" style="margin:0;">
+          <input id="bookingSearch" class="search-input" type="search" placeholder="Search farmer, machine, owner..." value="${escapeHtml(bFilters.search)}" />
+          <select id="bookingStatusFilter" class="filter-select">
+            <option value="">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="in_progress">In Progress</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
         </div>
-        <select class="filter-select" id="bookingStatusFilter">
-          <option value="">📋 Status: All</option>
-          <option value="pending">Pending</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
       </div>
-
       <div class="table-wrap">
-        <div class="table-scroll">
-          <table>
-            <thead><tr>
+        <table>
+          <thead>
+            <tr>
               <th>Booking ID</th>
-              <th>Equipment</th>
-              <th>Rented By (Farmer)</th>
-              <th>Slot / Date</th>
-              <th>Total Amount</th>
+              <th>Machine</th>
+              <th>Farmer / Renter</th>
+              <th>Duration</th>
+              <th>Total Cost</th>
               <th>Status</th>
-              <th>Booked At</th>
-            </tr></thead>
-            <tbody id="bookingsBody"><tr><td colspan="7" class="table-loading"><div class="spinner"></div></td></tr></tbody>
-          </table>
-        </div>
-        <div class="pagination" id="bookingsPagination" style="display:none"></div>
+              <th>Booked Date</th>
+            </tr>
+          </thead>
+          <tbody id="bookingsBody">
+            <tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted);">Loading bookings...</td></tr>
+          </tbody>
+        </table>
       </div>
+      <div id="bookingsPagination" class="pagination-bar" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;"></div>
     </div>
   `;
 
-  // Bind tab events
-  el.querySelector("#tabInventoryBtn").addEventListener("click", () => switchTab("inventory"));
-  el.querySelector("#tabBookingsBtn").addEventListener("click", () => switchTab("bookings"));
+  bindMachineryEvents();
+  await Promise.all([fetchInventory(), fetchBookings()]);
+}
 
-  // Inventory listeners
-  el.querySelector("#machinerySearch").addEventListener("input", () => { page = 1; renderMachinery(); });
-  el.querySelector("#machineryTypeFilter").addEventListener("change", () => { page = 1; renderMachinery(); });
-  el.querySelector("#machineryStatusFilter").addEventListener("change", () => { page = 1; renderMachinery(); });
-  el.querySelector("#exportMachineryCsvBtn").addEventListener("click", exportCsv);
+function bindMachineryEvents() {
+  const tabInv = document.getElementById('tabInventoryBtn');
+  const tabBook = document.getElementById('tabBookingsBtn');
+  const invPane = document.getElementById('inventoryPane');
+  const bookPane = document.getElementById('bookingsPane');
 
-  // Bookings listeners
-  el.querySelector("#bookingSearch").addEventListener("input", () => renderBookings());
-  el.querySelector("#bookingStatusFilter").addEventListener("change", () => renderBookings());
+  if (tabInv && tabBook) {
+    tabInv.onclick = () => {
+      activeTab = 'inventory';
+      tabInv.classList.add('active');
+      tabBook.classList.remove('active');
+      if (invPane) invPane.style.display = '';
+      if (bookPane) bookPane.style.display = 'none';
+    };
+    tabBook.onclick = () => {
+      activeTab = 'bookings';
+      tabBook.classList.add('active');
+      tabInv.classList.remove('active');
+      if (bookPane) bookPane.style.display = '';
+      if (invPane) invPane.style.display = 'none';
+    };
+  }
 
-  // Sorting
-  el.querySelectorAll(".sort-header").forEach(header => {
-    header.addEventListener("click", () => {
-      const field = header.dataset.sort;
-      if (sortField === field) {
-        sortOrder = sortOrder === "asc" ? "desc" : "asc";
-      } else {
-        sortField = field;
-        sortOrder = "asc";
+  let mTimer = null;
+  document.getElementById('machinerySearch')?.addEventListener('input', (e) => {
+    clearTimeout(mTimer);
+    mTimer = setTimeout(() => { mFilters.search = e.target.value.trim(); mPage = 1; fetchInventory(); }, 280);
+  });
+  document.getElementById('machineryTypeFilter')?.addEventListener('change', (e) => {
+    mFilters.type = e.target.value; mPage = 1; fetchInventory();
+  });
+  document.getElementById('machineryStatusFilter')?.addEventListener('change', (e) => {
+    mFilters.status = e.target.value; mPage = 1; fetchInventory();
+  });
+
+  let bTimer = null;
+  document.getElementById('bookingSearch')?.addEventListener('input', (e) => {
+    clearTimeout(bTimer);
+    bTimer = setTimeout(() => { bFilters.search = e.target.value.trim(); bPage = 1; fetchBookings(); }, 280);
+  });
+  document.getElementById('bookingStatusFilter')?.addEventListener('change', (e) => {
+    bFilters.status = e.target.value; bPage = 1; fetchBookings();
+  });
+
+  document.getElementById('exportMachineryCsvBtn')?.addEventListener('click', exportMachineryCsv);
+
+  const cancelBtn = document.getElementById('editMachineryCancel');
+  const saveBtn = document.getElementById('editMachinerySave');
+  const modal = document.getElementById('editMachineryModal');
+  if (cancelBtn && modal) {
+    cancelBtn.onclick = () => modal.classList.remove('open');
+  }
+  if (saveBtn) {
+    saveBtn.onclick = async () => {
+      const id = document.getElementById('editMachineryId')?.value;
+      const name = document.getElementById('editMachineryName')?.value?.trim();
+      const type = document.getElementById('editMachineryType')?.value;
+      const pricePerHour = Number(document.getElementById('editMachineryRate')?.value || 0);
+      const status = document.getElementById('editMachineryStatus')?.value;
+      if (!id || !name) { alert('Machine name is required.'); return; }
+      try {
+        await api.updateMachinery(id, { name, type, pricePerHour, status });
+        if (modal) modal.classList.remove('open');
+        if (window.showToast) window.showToast('Machinery updated');
+        await fetchInventory();
+      } catch (err) {
+        if (window.showToast) window.showToast(err.message, 'error');
+        else alert('Failed to update machinery: ' + err.message);
       }
-      renderMachinery();
-    });
-  });
-
-  await loadData();
-}
-
-function switchTab(tab) {
-  activeTab = tab;
-  const invBtn = document.getElementById("tabInventoryBtn");
-  const bkBtn = document.getElementById("tabBookingsBtn");
-  const invView = document.getElementById("machineryInventoryView");
-  const bkView = document.getElementById("machineryBookingsView");
-
-  if (tab === "inventory") {
-    invBtn.className = "btn btn-sm btn-primary";
-    bkBtn.className = "btn btn-sm btn-outline";
-    invView.style.display = "block";
-    bkView.style.display = "none";
-    renderMachinery();
-  } else {
-    invBtn.className = "btn btn-sm btn-outline";
-    bkBtn.className = "btn btn-sm btn-primary";
-    invView.style.display = "none";
-    bkView.style.display = "block";
-    renderBookings();
+    };
   }
 }
 
-async function loadData() {
-  try {
-    const [machData, bkData] = await Promise.all([
-      api.getMachinery(),
-      api.getMachineryBookings()
-    ]);
-    allMachinery = machData.machinery || [];
-    allBookings = bkData.bookings || [];
-
-    const mcEl = document.getElementById("machineryCount");
-    const bcEl = document.getElementById("bookingsCount");
-    if (mcEl) mcEl.textContent = allMachinery.length;
-    if (bcEl) bcEl.textContent = allBookings.length;
-
-    renderMachinery();
-    renderBookings();
-  } catch (e) {
-    const tbody = document.getElementById("machineryBody");
-    if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="table-empty">❌ ${e.message}</td></tr>`;
-  }
-}
-
-function renderMachinery() {
-  const search = document.getElementById("machinerySearch")?.value.toLowerCase() || "";
-  const type   = document.getElementById("machineryTypeFilter")?.value || "";
-  const status = document.getElementById("machineryStatusFilter")?.value || "";
-
-  const filtered = allMachinery.filter(m =>
-    (!type || m.type === type) &&
-    (!status || m.status === status) &&
-    (!search || `${m.name} ${m.type} ${m.owner?.name} ${m.owner?.phone} ${m.owner?.village}`.toLowerCase().includes(search))
-  );
-
-  filtered.sort((a, b) => {
-    let valA = a[sortField];
-    let valB = b[sortField];
-    if (typeof valA === "string") valA = valA.toLowerCase();
-    if (typeof valB === "string") valB = valB.toLowerCase();
-    if (valA < valB) return sortOrder === "asc" ? -1 : 1;
-    if (valA > valB) return sortOrder === "asc" ? 1 : -1;
-    return 0;
-  });
-
-  const total = filtered.length;
-  const totalPages = Math.ceil(total / PER_PAGE);
-  const paged = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
-
-  const tbody = document.getElementById("machineryBody");
+async function fetchInventory() {
+  const tbody = document.getElementById('machineryBody');
   if (!tbody) return;
+  try {
+    const params = new URLSearchParams({ page: String(mPage), limit: String(LIMIT) });
+    if (mFilters.search) params.set('search', mFilters.search);
+    if (mFilters.type) params.set('type', mFilters.type);
+    if (mFilters.status) params.set('status', mFilters.status);
 
-  if (paged.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="table-empty">No farm machinery found</td></tr>`;
-    document.getElementById("machineryPagination").style.display = "none";
-    return;
-  }
+    const res = await api.getMachinery(`?${params.toString()}`);
+    const rows = res.machinery || res.data || [];
+    cachedMachinery = rows;
+    const pag = {
+      page: res.pagination?.page || mPage,
+      totalPages: res.pagination?.pages || res.pagination?.totalPages || 1,
+      total: res.pagination?.total ?? rows.length,
+    };
 
-  const typeIcons = { Tractor: "🚜", Harvester: "🌾", "Pump Set": "💧", Plough: "⚙️", Sprayer: "🌿", Thresher: "🔧" };
+    const availCount = rows.filter((m) => String(m.status || '').toLowerCase() === 'available').length;
+    const unavailCount = rows.length - availCount;
+    const countEl = document.getElementById('machineryCount');
+    if (countEl) countEl.textContent = pag.total;
+    const set = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
+    set('mKpiTotal', pag.total);
+    set('mKpiAvail', availCount);
+    set('mKpiUnavail', unavailCount);
 
-  tbody.innerHTML = paged.map(m => {
-    const isAvail = m.status === "available";
-    return `
-      <tr>
-        <td>
-          <div style="font-weight:700;color:#fff">${m.name || '—'}</div>
-          <div style="font-size:11px;color:var(--text-dim)">ID: ${m.id ? m.id.slice(0,8) : '—'}</div>
-        </td>
-        <td>
-          <span class="badge badge-purple">${typeIcons[m.type] || '🚜'} ${m.type || 'Machinery'}</span>
-        </td>
-        <td>
-          <div style="font-weight:600;color:#fff">${m.owner?.name || '—'}</div>
-          <div style="font-size:11px;color:var(--text-muted)">Ph: ${m.owner?.phone || '—'}</div>
-        </td>
-        <td style="color:var(--text-muted)">📍 ${m.owner?.village || '—'}</td>
-        <td style="font-weight:800;color:var(--primary);font-size:14px">₹${m.pricePerHour || 0}/hr</td>
-        <td>
-          <span class="badge badge-gray">${m._count?.bookings ?? 0} bookings</span>
-        </td>
-        <td>
-          <span class="badge badge-${isAvail ? 'green' : 'red'}">${isAvail ? 'Available' : 'Unavailable'}</span>
-        </td>
-        <td>
-          <div style="display:flex;gap:6px">
-            <button class="btn btn-outline btn-xs" onclick="window._toggleMachineryStatus('${m.id}', '${isAvail ? 'unavailable' : 'available'}')">
-              ${isAvail ? 'Set Unavailable' : 'Set Available'}
-            </button>
-            <button class="btn btn-outline btn-xs" style="color:var(--danger);border-color:rgba(239,68,68,0.3)" onclick="window._deleteMachinery('${m.id}')" title="Delete">🗑</button>
-          </div>
-        </td>
-      </tr>
-    `;
-  }).join("");
-
-  renderPagination(total, totalPages);
-}
-
-function renderPagination(total, totalPages) {
-  const pag = document.getElementById("machineryPagination");
-  if (!pag) return;
-  if (totalPages > 1) {
-    pag.style.display = "flex";
-    const btns = [];
-    btns.push(`<button class="page-btn" onclick="window._machineryPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>‹</button>`);
-    for (let p = 1; p <= totalPages; p++) {
-      btns.push(`<button class="page-btn ${p === page ? 'active' : ''}" onclick="window._machineryPage(${p})">${p}</button>`);
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted);">No machinery found.</td></tr>';
+    } else {
+      tbody.innerHTML = rows.map((m) => {
+        const isAvail = String(m.status || '').toLowerCase() === 'available';
+        return `
+          <tr>
+            <td>
+              <strong>${escapeHtml(m.name || 'Unnamed Machine')}</strong>
+              <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(m.model || m.description || '')}</div>
+            </td>
+            <td><span class="badge badge-blue">${escapeHtml(m.type || 'Machinery')}</span></td>
+            <td>
+              <div>${escapeHtml(m.owner?.name || 'Owner')}</div>
+              <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(m.owner?.phone || '')}</div>
+            </td>
+            <td><strong>₹${Number(m.pricePerHour || 0).toLocaleString('en-IN')}/hr</strong></td>
+            <td style="font-size:12px;color:var(--text-muted);">${escapeHtml(m.owner?.village || m.location || '—')} · ${m._count?.bookings ?? 0} bookings</td>
+            <td>${statusBadge(m.status || 'available')}</td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-xs btn-secondary" onclick="window._editMachinery('${escapeHtml(m.id)}')">✏ Edit</button>
+                <button class="btn btn-xs ${isAvail ? 'btn-amber' : 'btn-success'}" onclick="window._toggleMachineryStatus('${escapeHtml(m.id)}', '${isAvail ? 'unavailable' : 'available'}')">
+                  ${isAvail ? 'Pause' : 'Enable'}
+                </button>
+                <button class="btn btn-xs btn-danger" onclick="window._deleteMachinery('${escapeHtml(m.id)}', '${escapeHtml((m.name || '').replace(/'/g, ''))}')">🗑</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
     }
-    btns.push(`<button class="page-btn" onclick="window._machineryPage(${page + 1})" ${page >= totalPages ? 'disabled' : ''}>›</button>`);
-    pag.innerHTML = `<div class="pagination-info">Showing ${(page - 1) * PER_PAGE + 1}–${Math.min(page * PER_PAGE, total)} of ${total} machines</div><div class="pagination-btns">${btns.join('')}</div>`;
-  } else {
-    pag.style.display = total > 0 ? "flex" : "none";
-    pag.innerHTML = `<div class="pagination-info">Showing ${total} machine${total !== 1 ? 's' : ''}</div><div></div>`;
+
+    const pagEl = document.getElementById('machineryPagination');
+    if (pagEl) {
+      pagEl.innerHTML = `
+        <span style="font-size:12px;color:var(--text-muted);">Page ${pag.page} of ${pag.totalPages} (${pag.total} machines)</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-xs btn-secondary" ${pag.page <= 1 ? 'disabled' : ''} onclick="window._machineryPage(${pag.page - 1})">← Prev</button>
+          <button class="btn btn-xs btn-secondary" ${pag.page >= pag.totalPages ? 'disabled' : ''} onclick="window._machineryPage(${pag.page + 1})">Next →</button>
+        </div>
+      `;
+    }
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger);text-align:center;padding:24px;">Error: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
-function renderBookings() {
-  const search = document.getElementById("bookingSearch")?.value.toLowerCase() || "";
-  const status = document.getElementById("bookingStatusFilter")?.value || "";
-
-  const filtered = allBookings.filter(b =>
-    (!status || b.status === status) &&
-    (!search || `${b.farmer?.name} ${b.farmer?.phone} ${b.machinery?.name} ${b.machinery?.type} ${b.id}`.toLowerCase().includes(search))
-  );
-
-  const tbody = document.getElementById("bookingsBody");
+async function fetchBookings() {
+  const tbody = document.getElementById('bookingsBody');
   if (!tbody) return;
+  try {
+    const params = new URLSearchParams({ page: String(bPage), limit: String(LIMIT) });
+    if (bFilters.search) params.set('search', bFilters.search);
+    if (bFilters.status) params.set('status', bFilters.status);
 
-  if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="table-empty">No machinery bookings found</td></tr>`;
-    return;
+    const res = await api.getMachineryBookings(`?${params.toString()}`);
+    const rows = res.bookings || res.data || [];
+    const pag = {
+      page: res.pagination?.page || bPage,
+      totalPages: res.pagination?.pages || res.pagination?.totalPages || 1,
+      total: res.pagination?.total ?? rows.length,
+    };
+
+    const countEl = document.getElementById('bookingsCount');
+    if (countEl) countEl.textContent = pag.total;
+    const kpiBook = document.getElementById('mKpiBookings');
+    if (kpiBook) kpiBook.textContent = pag.total;
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted);">No rental bookings found.</td></tr>';
+    } else {
+      tbody.innerHTML = rows.map((b) => {
+        const dt = b.createdAt ? new Date(b.createdAt).toLocaleDateString('en-IN') : '—';
+        const dur = b.hours ? `${b.hours} hrs` : b.durationDays ? `${b.durationDays} day(s)` : '1 slot';
+        return `
+          <tr>
+            <td><span class="mono" style="font-size:11px;color:var(--text-muted);">${escapeHtml(String(b.id || '').slice(-8))}</span></td>
+            <td><strong>${escapeHtml(b.machinery?.name || 'Machinery')}</strong><div style="font-size:11px;color:var(--text-muted);">${escapeHtml(b.machinery?.owner?.name || '')}</div></td>
+            <td>${escapeHtml(b.farmer?.name || b.renter?.name || 'Farmer')}</td>
+            <td>${escapeHtml(dur)}</td>
+            <td><strong style="color:var(--primary);">₹${Number(b.totalAmount || b.totalCost || b.amount || 0).toLocaleString('en-IN')}</strong></td>
+            <td>${statusBadge(b.status)}</td>
+            <td style="font-size:12px;color:var(--text-muted);">${escapeHtml(dt)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    const pagEl = document.getElementById('bookingsPagination');
+    if (pagEl) {
+      pagEl.innerHTML = `
+        <span style="font-size:12px;color:var(--text-muted);">Page ${pag.page} of ${pag.totalPages} (${pag.total} bookings)</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-xs btn-secondary" ${pag.page <= 1 ? 'disabled' : ''} onclick="window._bookingsPage(${pag.page - 1})">← Prev</button>
+          <button class="btn btn-xs btn-secondary" ${pag.page >= pag.totalPages ? 'disabled' : ''} onclick="window._bookingsPage(${pag.page + 1})">Next →</button>
+        </div>
+      `;
+    }
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger);text-align:center;padding:24px;">Error: ${escapeHtml(err.message)}</td></tr>`;
   }
-
-  tbody.innerHTML = filtered.map(b => {
-    const statusClass = b.status === "confirmed" ? "green" : b.status === "cancelled" ? "red" : "amber";
-    return `
-      <tr>
-        <td style="font-weight:700;font-size:12px;color:var(--text-dim)">#${b.id.slice(0,8)}</td>
-        <td>
-          <div style="font-weight:700;color:#fff">${b.machinery?.name || '—'}</div>
-          <div style="font-size:11px;color:var(--text-muted)">Type: ${b.machinery?.type || '—'} · Owner: ${b.machinery?.owner?.name || '—'}</div>
-        </td>
-        <td>
-          <div style="font-weight:600;color:#fff">${b.farmer?.name || '—'}</div>
-          <div style="font-size:11px;color:var(--text-muted)">Ph: ${b.farmer?.phone || '—'} · 📍 ${b.farmer?.village || '—'}</div>
-        </td>
-        <td>
-          <div style="font-weight:700;color:#fff">${new Date(b.date).toLocaleDateString()}</div>
-          <div style="font-size:11px;color:var(--text-muted)">Slot: <b>${b.slot || 'Full Day'}</b></div>
-        </td>
-        <td style="font-weight:800;color:var(--primary);font-size:14px">₹${b.totalAmount || 0}</td>
-        <td><span class="badge badge-${statusClass}">${b.status || 'pending'}</span></td>
-        <td style="color:var(--text-muted);font-size:12px">${new Date(b.createdAt).toLocaleDateString()}</td>
-      </tr>
-    `;
-  }).join("");
 }
 
-window._machineryPage = (p) => { page = p; renderMachinery(); };
+window._editMachinery = (id) => {
+  const m = cachedMachinery.find((x) => String(x.id) === String(id));
+  const modal = document.getElementById('editMachineryModal');
+  if (!m || !modal) return;
+  document.getElementById('editMachinerySubtitle').textContent = `Owner: ${m.owner?.name || 'Partner'} • ID ${String(m.id).slice(-8)}`;
+  document.getElementById('editMachineryId').value = m.id;
+  document.getElementById('editMachineryName').value = m.name || '';
+  document.getElementById('editMachineryType').value = m.type || 'Tractor';
+  document.getElementById('editMachineryRate').value = m.pricePerHour || 0;
+  document.getElementById('editMachineryStatus').value = m.status || 'available';
+  modal.classList.add('open');
+};
 
-window._toggleMachineryStatus = async (id, newStatus) => {
+window._toggleMachineryStatus = async (id, nextStatus) => {
   try {
-    await api.updateMachinery(id, { status: newStatus });
-    const item = allMachinery.find(m => m.id === id);
-    if (item) item.status = newStatus;
-    renderMachinery();
-    window.showToast(`Machinery marked as ${newStatus}`);
-  } catch (e) {
-    window.showToast(e.message, "error");
+    await api.updateMachinery(id, { status: nextStatus });
+    if (window.showToast) window.showToast(`Machinery marked ${nextStatus}`);
+    await fetchInventory();
+  } catch (err) {
+    if (window.showToast) window.showToast(err.message, 'error');
   }
 };
 
-window._deleteMachinery = async (id) => {
-  if (!confirm("Are you sure you want to delete this machinery listing?")) return;
+window._deleteMachinery = async (id, name) => {
+  if (!confirm(`Remove machinery "${name}" from platform?`)) return;
   try {
     await api.deleteMachinery(id);
-    allMachinery = allMachinery.filter(m => m.id !== id);
-    renderMachinery();
-    const mcEl = document.getElementById("machineryCount");
-    if (mcEl) mcEl.textContent = allMachinery.length;
-    window.showToast("Machinery deleted successfully");
-  } catch (e) {
-    window.showToast(e.message, "error");
+    if (window.showToast) window.showToast('Machinery deleted');
+    await fetchInventory();
+  } catch (err) {
+    if (window.showToast) window.showToast(err.message, 'error');
   }
 };
 
-function exportCsv() {
-  const rows = [["ID", "Name", "Type", "Owner Name", "Owner Phone", "Village", "Price Per Hour", "Status", "Bookings Count", "Created At"]];
-  allMachinery.forEach(m => rows.push([
-    `"${m.id}"`,
-    `"${(m.name || '').replace(/"/g, '""')}"`,
-    `"${m.type || ''}"`,
-    `"${(m.owner?.name || '').replace(/"/g, '""')}"`,
-    `"${m.owner?.phone || ''}"`,
-    `"${(m.owner?.village || '').replace(/"/g, '""')}"`,
-    m.pricePerHour,
-    `"${m.status}"`,
-    m._count?.bookings ?? 0,
-    `"${new Date(m.createdAt).toLocaleDateString()}"`
-  ]));
-  const csv = rows.map(r => r.join(",")).join("\n");
-  const a = document.createElement("a");
-  a.href = `data:text/csv,${encodeURIComponent(csv)}`;
-  a.download = `machinery_${Date.now()}.csv`;
+window._machineryPage = (p) => { if (p >= 1) { mPage = p; fetchInventory(); } };
+window._bookingsPage = (p) => { if (p >= 1) { bPage = p; fetchBookings(); } };
+
+function exportMachineryCsv() {
+  const rows = cachedMachinery || [];
+  const header = ['ID', 'Name', 'Type', 'Owner', 'PricePerHour', 'Village', 'Status'];
+  const lines = [header.join(',')];
+  rows.forEach((m) => {
+    lines.push([m.id, m.name, m.type, m.owner?.name || '', m.pricePerHour || 0, m.owner?.village || m.location || '', m.status || '']
+      .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+  });
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `dinasari_machinery_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
-  window.showToast("Machinery CSV exported");
 }

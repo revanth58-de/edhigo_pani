@@ -10,14 +10,14 @@
       script-src 'self' 'unsafe-inline' https://cdn.socket.io https://unpkg.com;
       style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com;
       font-src 'self' https://fonts.gstatic.com;
-      connect-src 'self' http://localhost:3000 http://localhost:5000 https://*.railway.app https://*.render.com https://*.onrender.com wss://*.render.com wss://*.onrender.com ws://localhost:5000 https://*.tile.openstreetmap.org;
-      img-src 'self' data: https: https://*.tile.openstreetmap.org;
+      connect-src 'self' http://localhost:3000 http://localhost:5000 https://www.dinasari.co.in wss://www.dinasari.co.in https://*.railway.app https://*.render.com https://*.onrender.com wss://*.render.com wss://*.onrender.com ws://localhost:5000 https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com;
+      img-src 'self' data: https: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com;
       frame-ancestors 'none';
     "
   />
-  <title>DINASARI — Admin</title>
+  <title>DINASARI — Command Center</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -25,56 +25,65 @@
 </head>
 <body>
 
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
 <div class="layout">
   <!-- Sidebar -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="adminSidebar">
     <div class="sidebar-header">
       <div class="sidebar-logo-icon">🌿</div>
       <div>
         <div class="sidebar-brand">DINASARI</div>
-        <div class="sidebar-brand-sub">Admin Portal</div>
+        <div class="sidebar-brand-sub">Command Center</div>
       </div>
     </div>
 
     <nav class="sidebar-nav">
       <div class="nav-item active" data-page="stats">
-        <span class="nav-item-icon">⊞</span> Dashboard
+        <span class="nav-item-main"><span class="nav-item-icon">⊞</span> Overview</span>
       </div>
-      <div class="nav-section-label">Manage</div>
+
+      <div class="nav-section-label">Operations</div>
       <div class="nav-item" data-page="users">
-        <span class="nav-item-icon">👤</span> Users
+        <span class="nav-item-main"><span class="nav-item-icon">👤</span> Users</span>
+        <span class="nav-badge" id="navBadgeUsers" style="display:none">0</span>
       </div>
       <div class="nav-item" data-page="jobs">
-        <span class="nav-item-icon">💼</span> Jobs
+        <span class="nav-item-main"><span class="nav-item-icon">💼</span> Jobs</span>
+        <span class="nav-badge" id="navBadgeJobs" style="display:none">0</span>
       </div>
       <div class="nav-item" data-page="machinery">
-        <span class="nav-item-icon">🚜</span> Machinery
+        <span class="nav-item-main"><span class="nav-item-icon">🚜</span> Machinery</span>
       </div>
       <div class="nav-item" data-page="payments">
-        <span class="nav-item-icon">💳</span> Payments
+        <span class="nav-item-main"><span class="nav-item-icon">💳</span> Payments</span>
+        <span class="nav-badge warn" id="navBadgePayments" style="display:none">0</span>
       </div>
       <div class="nav-item" data-page="groups">
-        <span class="nav-item-icon">🫂</span> Groups
+        <span class="nav-item-main"><span class="nav-item-icon">🫂</span> Groups</span>
       </div>
       <div class="nav-item" data-page="disputes">
-        <span class="nav-item-icon">⚠️</span> Disputes
+        <span class="nav-item-main"><span class="nav-item-icon">⚠️</span> Disputes</span>
+        <span class="nav-badge warn" id="navBadgeDisputes" style="display:none">0</span>
       </div>
+
       <div class="nav-section-label">Records</div>
       <div class="nav-item" data-page="attendance">
-        <span class="nav-item-icon">📋</span> Attendance
+        <span class="nav-item-main"><span class="nav-item-icon">📋</span> Attendance</span>
       </div>
       <div class="nav-item" data-page="ratings">
-        <span class="nav-item-icon">⭐</span> Ratings
+        <span class="nav-item-main"><span class="nav-item-icon">⭐</span> Ratings</span>
       </div>
+
       <div class="nav-section-label">System</div>
       <div class="nav-item" data-page="audit">
-        <span class="nav-item-icon">🛡️</span> Audit Logs
+        <span class="nav-item-main"><span class="nav-item-icon">🛡️</span> Audit Logs</span>
       </div>
       <div class="nav-item" data-page="notifications">
-        <span class="nav-item-icon">📢</span> Broadcast
+        <span class="nav-item-main"><span class="nav-item-icon">📢</span> Broadcast</span>
       </div>
       <div class="nav-item" data-page="settings">
-        <span class="nav-item-icon">⚙️</span> Settings
+        <span class="nav-item-main"><span class="nav-item-icon">⚙️</span> Settings</span>
       </div>
     </nav>
 
@@ -94,33 +103,33 @@
   <div class="main">
     <header class="topbar">
       <div class="topbar-left">
-        <div class="topbar-title" id="topbarTitle">Dashboard Overview</div>
-        <div class="topbar-sub" id="topbarSub">Real-time agricultural platform statistics</div>
+        <button class="mobile-menu-btn" id="mobileMenuBtn" title="Menu">☰</button>
+        <div>
+          <div class="topbar-title" id="topbarTitle">Dashboard Overview</div>
+          <div class="topbar-sub" id="topbarSub">Real-time agricultural platform statistics</div>
+        </div>
       </div>
       <div class="topbar-right">
-        <!-- Command palette search trigger -->
-        <div style="display:flex;align-items:center;background:rgba(0,0,0,0.4);border:1px solid var(--glass-border);border-radius:12px;padding:8px 16px;cursor:pointer;margin-right:12px;transition:var(--transition)" id="topbarSearchTrigger">
-          <span style="font-size:14px;margin-right:8px;color:var(--text-muted)">🔍</span>
-          <span style="font-size:13px;color:var(--text-dim);font-weight:600;letter-spacing:0.5px">Search everything... (Ctrl+K)</span>
+        <div class="topbar-search-pill" id="topbarSearchTrigger">
+          <span style="font-size:14px;color:var(--text-muted)">🔍</span>
+          <span style="font-size:12.5px;color:var(--text-muted);font-weight:600">Quick Search</span>
+          <span class="kbd-hint">Ctrl+K</span>
         </div>
-        <div class="topbar-live" style="margin-right:8px">
-          <span id="socketStatusPill" class="live-pill live-connected">🟢 Live Sync</span>
-        </div>
+        <span id="socketStatusPill" class="live-pill live-connected">🟢 Live Sync</span>
         <div class="topbar-time" id="topbarTime"></div>
-        <button class="icon-btn refresh-btn" id="refreshBtn" title="Refresh">↻</button>
-        <button class="icon-btn" id="themeToggleBtn" title="Cycle Theme (Obsidian / Emerald / Midnight / Sunset)">🎨</button>
+        <button class="icon-btn refresh-btn" id="refreshBtn" title="Refresh Current View">↻</button>
+        <button class="icon-btn" id="themeToggleBtn" title="Switch Theme">🎨</button>
         <div style="position:relative" id="alertsBellWrap">
-          <button class="icon-btn" id="alertsBellBtn" title="Job Alerts" style="position:relative">🔔
-            <span id="alertsBadge" style="display:none;position:absolute;top:-4px;right:-4px;background:var(--danger);color:#fff;font-size:10px;font-weight:800;border-radius:50%;width:18px;height:18px;line-height:18px;text-align:center">0</span>
+          <button class="icon-btn" id="alertsBellBtn" title="Live Alerts" style="position:relative">🔔
+            <span id="alertsBadge" style="display:none;position:absolute;top:-5px;right:-5px;background:var(--danger);color:#fff;font-size:10px;font-weight:800;border-radius:50%;width:18px;height:18px;line-height:18px;text-align:center">0</span>
           </button>
-          <!-- Alerts Dropdown -->
-          <div id="alertsDropdown" style="display:none;position:absolute;right:0;top:calc(100% + 8px);width:360px;background:rgba(16,18,22,0.97);border:1px solid var(--glass-border);border-radius:16px;z-index:9999;box-shadow:0 20px 60px rgba(0,0,0,0.5);overflow:hidden">
+          <div id="alertsDropdown" style="display:none;position:absolute;right:0;top:calc(100% + 10px);width:360px;max-width:90vw;background:var(--surface-solid);border:1px solid var(--glass-border-strong);border-radius:16px;z-index:9999;box-shadow:0 20px 60px rgba(0,0,0,0.6);overflow:hidden">
             <div style="padding:14px 18px;border-bottom:1px solid var(--glass-border);display:flex;justify-content:space-between;align-items:center">
-              <span style="font-weight:800;font-size:14px;color:#fff">🔔 Job Alerts</span>
+              <span style="font-weight:800;font-size:13.5px;color:#fff">🔔 Live Platform Alerts</span>
               <button onclick="document.getElementById('alertsDropdown').style.display='none'" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:18px;line-height:1">×</button>
             </div>
-            <div id="alertsList" style="max-height:340px;overflow-y:auto;padding:8px 0">
-              <div style="padding:20px;text-align:center;color:var(--text-dim);font-size:13px">No new alerts</div>
+            <div id="alertsList" style="max-height:340px;overflow-y:auto;padding:6px 0">
+              <div data-empty="1" style="padding:20px;text-align:center;color:var(--text-dim);font-size:13px">No new alerts</div>
             </div>
           </div>
         </div>
@@ -147,7 +156,7 @@
 <!-- Edit User Modal -->
 <div class="modal-overlay" id="editUserModal">
   <div class="modal">
-    <div class="modal-title">Edit User</div>
+    <div class="modal-title">Edit User Profile</div>
     <div class="modal-sub" id="editUserSubtitle"></div>
     <div class="form-group">
       <label class="form-label">Name</label>
@@ -159,12 +168,15 @@
         <option value="farmer">Farmer</option>
         <option value="worker">Worker</option>
         <option value="leader">Leader</option>
+        <option value="machinery">Machinery Owner</option>
       </select>
     </div>
     <div class="form-group">
       <label class="form-label">Status</label>
       <select class="form-input" id="editUserStatus">
-        <option value="active">Active</option>
+        <option value="available">Available (Active)</option>
+        <option value="offline">Offline</option>
+        <option value="working">Working</option>
         <option value="suspended">Suspended</option>
       </select>
     </div>
@@ -175,6 +187,45 @@
     <div class="modal-actions">
       <button class="btn btn-outline btn-sm" id="editUserCancel">Cancel</button>
       <button class="btn btn-primary btn-sm" id="editUserSave">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Machinery Modal -->
+<div class="modal-overlay" id="editMachineryModal">
+  <div class="modal">
+    <div class="modal-title">🚜 Edit Machinery Listing</div>
+    <div class="modal-sub" id="editMachinerySubtitle"></div>
+    <input type="hidden" id="editMachineryId" />
+    <div class="form-group">
+      <label class="form-label">Equipment Name</label>
+      <input class="form-input" id="editMachineryName" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Equipment Type</label>
+      <select class="form-input" id="editMachineryType">
+        <option value="Tractor">Tractor</option>
+        <option value="Harvester">Harvester</option>
+        <option value="Pump Set">Pump Set</option>
+        <option value="Plough">Plough</option>
+        <option value="Sprayer">Sprayer</option>
+        <option value="Thresher">Thresher</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Hourly Rate (₹/hr)</label>
+      <input type="number" class="form-input" id="editMachineryRate" min="50" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Availability Status</label>
+      <select class="form-input" id="editMachineryStatus">
+        <option value="available">Available</option>
+        <option value="unavailable">Unavailable</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline btn-sm" id="editMachineryCancel">Cancel</button>
+      <button class="btn btn-primary btn-sm" id="editMachinerySave">Save Equipment</button>
     </div>
   </div>
 </div>
@@ -205,12 +256,11 @@
 
 <!-- Inspect User Modal -->
 <div class="modal-overlay" id="inspectUserModal">
-  <div class="modal" style="width: 520px;">
-    <div class="modal-title" id="inspectUserTitle">User Profile Inspect</div>
+  <div class="modal" style="width: 540px;">
+    <div class="modal-title" id="inspectUserTitle">User Profile</div>
     <div class="modal-sub" id="inspectUserSubtitle"></div>
-    <div class="card-body" id="inspectUserContent" style="padding:0;max-height:60vh;overflow-y:auto;margin-top:16px">
-    </div>
-    <div class="modal-actions" style="margin-top:20px">
+    <div class="card-body" id="inspectUserContent" style="padding:0;max-height:62vh;overflow-y:auto;margin-top:12px"></div>
+    <div class="modal-actions">
       <button class="btn btn-outline btn-sm" id="inspectUserClose">Close</button>
     </div>
   </div>
@@ -218,12 +268,11 @@
 
 <!-- Inspect Job Modal -->
 <div class="modal-overlay" id="inspectJobModal">
-  <div class="modal" style="width: 560px;">
-    <div class="modal-title" id="inspectJobTitle">Job Details Inspect</div>
+  <div class="modal" style="width: 580px;">
+    <div class="modal-title" id="inspectJobTitle">Job Details</div>
     <div class="modal-sub" id="inspectJobSubtitle"></div>
-    <div class="card-body" id="inspectJobContent" style="padding:0;max-height:60vh;overflow-y:auto;margin-top:16px">
-    </div>
-    <div class="modal-actions" style="margin-top:20px">
+    <div class="card-body" id="inspectJobContent" style="padding:0;max-height:62vh;overflow-y:auto;margin-top:12px"></div>
+    <div class="modal-actions">
       <button class="btn btn-outline btn-sm" id="inspectJobClose">Close</button>
     </div>
   </div>
@@ -234,23 +283,17 @@
   <div class="modal" style="width: 540px;">
     <div class="modal-title">💸 Worker Payout Settlement</div>
     <div class="modal-sub">Confirm payment transfer and enter bank/UPI transaction reference</div>
-    
-    <div id="settleModalDetails" style="margin-top:16px;background:rgba(255,255,255,0.02);padding:16px;border-radius:16px;border:1px solid var(--glass-border)">
-      <!-- Filled dynamically -->
-    </div>
-
+    <div id="settleModalDetails" style="margin-top:14px;background:rgba(255,255,255,0.03);padding:16px;border-radius:14px;border:1px solid var(--glass-border)"></div>
     <div class="form-group" style="margin-top:16px">
       <label class="form-label" for="settleUtrInput">Bank / UPI Reference ID (UTR) *</label>
-      <input class="form-input" type="text" id="settleUtrInput" placeholder="e.g. UTR20260918987654" required />
+      <input class="form-input mono" type="text" id="settleUtrInput" placeholder="e.g. UTR20260918987654" required />
       <div style="font-size:11px;color:var(--text-dim);margin-top:4px">Enter the 12-digit UPI reference or IMPS/NEFT UTR from your banking app.</div>
     </div>
-
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;color:var(--text-muted)">
       <input type="checkbox" id="settleConfirmCheck" style="accent-color:var(--primary);cursor:pointer" />
       <label for="settleConfirmCheck" style="cursor:pointer">I confirm that the net payment has been disbursed to the worker.</label>
     </div>
-
-    <div class="modal-actions" style="margin-top:20px">
+    <div class="modal-actions">
       <button class="btn btn-outline btn-sm" id="settleCancelBtn">Cancel</button>
       <button class="btn btn-primary btn-sm" id="settleConfirmBtn">✓ Approve &amp; Settle</button>
     </div>
@@ -259,17 +302,13 @@
 
 <!-- Printable Payout Voucher Modal -->
 <div class="modal-overlay" id="payoutVoucherModal">
-  <div class="modal" style="width: 580px;background:rgba(18,20,24,0.98)">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+  <div class="modal" style="width: 580px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
       <div class="modal-title" style="margin:0">📄 Payment Voucher</div>
       <button class="btn btn-outline btn-xs" id="voucherCloseTop" style="border:none;font-size:18px;color:var(--text-dim)">×</button>
     </div>
-
-    <div id="printableVoucherArea" style="margin-bottom:16px">
-      <!-- Voucher Box Content -->
-    </div>
-
-    <div class="modal-actions" style="margin-top:16px;display:flex;justify-content:space-between">
+    <div id="printableVoucherArea" style="margin-bottom:14px"></div>
+    <div class="modal-actions" style="justify-content:space-between">
       <button class="btn btn-outline btn-sm" id="voucherCloseBtn">Close</button>
       <button class="btn btn-primary btn-sm" id="voucherPrintBtn" onclick="window.print()">🖨️ Print / Download Voucher</button>
     </div>
@@ -278,16 +317,16 @@
 
 <!-- Command Palette Overlay -->
 <div class="modal-overlay" id="commandPaletteModal">
-  <div class="modal" style="width: 600px;background:rgba(20,20,22,0.95);border-color:var(--primary)">
-    <div class="search-box" style="padding:16px;border-radius:16px;margin-bottom:16px">
-      <span class="search-icon" style="font-size:20px">🔍</span>
-      <input type="text" id="commandPaletteInput" placeholder="Search users, jobs, disputes, pages..." style="font-size:16px" autocomplete="off" />
+  <div class="modal" style="width: 600px;border-color:var(--primary)">
+    <div class="search-box" style="padding:14px 16px;border-radius:14px;margin-bottom:14px;width:100%">
+      <span class="search-icon" style="font-size:18px">🔍</span>
+      <input type="text" id="commandPaletteInput" placeholder="Search users, jobs, machinery, disputes, or pages..." style="font-size:15px" autocomplete="off" />
     </div>
     <div style="max-height:350px;overflow-y:auto" id="commandPaletteResults">
-      <div style="padding:12px;color:var(--text-dim);font-size:13px;text-align:center">Start typing to search anything...</div>
+      <div style="padding:14px;color:var(--text-dim);font-size:13px;text-align:center">Type to search across the entire platform...</div>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;border-top:1px solid var(--glass-border);padding-top:12px;font-size:11px;color:var(--text-dim)">
-      <span>Type to search • <b>Enter</b> to select</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;border-top:1px solid var(--glass-border);padding-top:12px;font-size:11px;color:var(--text-dim)">
+      <span>Click any result to jump or inspect</span>
       <span><b>ESC</b> to close</span>
     </div>
   </div>
@@ -296,7 +335,7 @@
 <div class="toast" id="toast"></div>
 
 <script type="module">
-  import { guardAuth, clearSession, getBaseUrl, getToken, getAdminRole } from './auth.js';
+  import { guardAuth, clearSession, getAdminRole } from './auth.js';
   import { loadStats }         from './pages/stats.js';
   import { loadUsers }         from './pages/users.js';
   import { loadJobs }          from './pages/jobs.js';
@@ -312,6 +351,19 @@
   import { api, initAdminSocket, escapeHtml } from './api.js';
 
   guardAuth();
+
+  // ─── Responsive Sidebar Drawer ──────────────────────────────────────
+  const sidebar = document.getElementById('adminSidebar');
+  const backdrop = document.getElementById('sidebarBackdrop');
+  const closeDrawer = () => {
+    sidebar?.classList.remove('open');
+    backdrop?.classList.remove('open');
+  };
+  document.getElementById('mobileMenuBtn')?.addEventListener('click', () => {
+    sidebar?.classList.toggle('open');
+    backdrop?.classList.toggle('open');
+  });
+  backdrop?.addEventListener('click', closeDrawer);
 
   // ─── RBAC Sidebar Navigation Filtering ─────────────────────────────
   const adminRole = getAdminRole();
@@ -350,20 +402,53 @@
     if (!hasVisibleItem) label.style.display = 'none';
   });
 
+  // ─── Sidebar Quick Badges ──────────────────────────────────────────
+  async function refreshSidebarBadges() {
+    try {
+      const stats = await api.getStats();
+      const setBadge = (id, count) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (count > 0) {
+          el.textContent = count > 99 ? '99+' : String(count);
+          el.style.display = 'inline-block';
+        } else {
+          el.style.display = 'none';
+        }
+      };
+      setBadge('navBadgeUsers', stats.users?.total || 0);
+      setBadge('navBadgeJobs', stats.jobs?.openJobs || 0);
+      if (allowedPages.includes('payments')) {
+        const sData = await api.getSettlements('?status=pending&limit=1').catch(() => ({ total: 0 }));
+        setBadge('navBadgePayments', sData.total || 0);
+      }
+      if (allowedPages.includes('disputes')) {
+        const dData = await api.getDisputes('?status=pending&limit=1').catch(() => ({ total: 0 }));
+        setBadge('navBadgeDisputes', dData.total || 0);
+      }
+    } catch (_) {}
+  }
+
   // ─── Live Socket.io Event Handling ────────────────────────────────
   initAdminSocket((event, data) => {
-    if (event === 'job:created' || event === 'payment:completed' || event === 'settlement:completed' || event === 'dispute:created') {
+    if (event === 'admin:job_created' && data) {
+      addAlert(data);
+    }
+    if (event === 'job:created' || event === 'admin:job_created' || event === 'payment:completed' || event === 'settlement:completed' || event === 'dispute:created') {
+      refreshSidebarBadges();
       if (currentPage === 'stats') pages.stats.load(true);
-      else if (currentPage === 'jobs' && event === 'job:created') pages.jobs.load();
+      else if (currentPage === 'jobs' && (event === 'job:created' || event === 'admin:job_created')) pages.jobs.load();
       else if (currentPage === 'payments' && (event === 'payment:completed' || event === 'settlement:completed')) pages.payments.load();
       else if (currentPage === 'disputes' && event === 'dispute:created') pages.disputes.load();
     }
   });
 
   // ─── Theme Switcher Initialization ─────────────────────────────────
-  const themes = ['', 'theme-emerald', 'theme-midnight', 'theme-sunset'];
-  const themeNames = ['Obsidian Dark', 'Forest Emerald', 'Midnight Blue', 'Sunset Amber'];
+  const themes = ['', 'theme-obsidian', 'theme-midnight', 'theme-sunset'];
+  const themeNames = ['Forest Command', 'Obsidian Violet', 'Midnight Cobalt', 'Harvest Sunset'];
   let currentThemeIndex = parseInt(localStorage.getItem('admin_theme_idx') || '0', 10);
+  if (isNaN(currentThemeIndex) || currentThemeIndex >= themes.length) currentThemeIndex = 0;
+
   function applyTheme(idx) {
     themes.forEach(t => t && document.body.classList.remove(t));
     if (themes[idx]) document.body.classList.add(themes[idx]);
@@ -374,42 +459,50 @@
   document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
     currentThemeIndex = (currentThemeIndex + 1) % themes.length;
     applyTheme(currentThemeIndex);
-    window.showToast(`🎨 Theme switched to ${themeNames[currentThemeIndex]}`);
+    window.showToast(`Theme switched to ${themeNames[currentThemeIndex]}`, 'info');
   });
 
   const pages = {
-    stats:         { load: loadStats,         title: 'Dashboard Overview',     sub: 'Real-time agricultural platform statistics' },
-    users:         { load: loadUsers,         title: 'User Management',        sub: 'Control access and verify status for all network participants' },
-    jobs:          { load: loadJobs,          title: 'Job Management',         sub: 'View and manage all posted jobs' },
-    machinery:     { load: loadMachinery,     title: 'Machinery & Equipment',  sub: 'Manage machinery listings, hourly rates, and rental bookings' },
-    payments:      { load: loadPayments,      title: 'Payments & Financials',  sub: 'Monitor platform-wide transaction health' },
-    groups:        { load: loadGroups,        title: 'Worker Groups',          sub: 'View all active worker groups' },
-    attendance:    { load: loadAttendance,    title: 'Attendance Records',     sub: 'Check-in and check-out log' },
-    ratings:       { load: loadRatings,       title: 'Ratings & Reviews',      sub: 'Platform user feedback' },
-    audit:         { load: loadAudit,         title: 'Audit Logs',             sub: 'System security and action logs' },
-    disputes:      { load: loadDisputes,      title: 'Disputes Management',    sub: 'Investigate and resolve user disputes' },
-    settings:      { load: loadSettings,      title: 'System Settings',        sub: 'Configure wages, rents, telemetry, and platform settings' },
-    notifications: { load: loadNotifications, title: 'Broadcast Notifications',sub: 'Send alerts and announcements to platform users' },
+    stats:         { load: loadStats,         title: 'Dashboard Overview',     sub: 'Live workforce, jobs, geospatial density & financial telemetry' },
+    users:         { load: loadUsers,         title: 'User Management',        sub: 'Manage farmers, workers, group leaders & account access' },
+    jobs:          { load: loadJobs,          title: 'Job Management & Wages', sub: 'Track posted contracts, daily wages & sector compliance' },
+    machinery:     { load: loadMachinery,     title: 'Machinery & Equipment',  sub: 'Manage fleet inventory, hourly pricing & rental bookings' },
+    payments:      { load: loadPayments,      title: 'Payments & Settlements', sub: 'Monitor transaction health, fees & manual worker payouts' },
+    groups:        { load: loadGroups,        title: 'Worker Groups',          sub: 'Inspect group leaders, crew sizes & active rosters' },
+    attendance:    { load: loadAttendance,    title: 'Attendance Records',     sub: 'Verify QR check-in/out logs, shift durations & addresses' },
+    ratings:       { load: loadRatings,       title: 'Ratings & Reviews',      sub: 'Monitor feedback quality across farmers, workers & machinery' },
+    audit:         { load: loadAudit,         title: 'Audit Logs',             sub: 'Immutable security & administrative action trail' },
+    disputes:      { load: loadDisputes,      title: 'Disputes Management',    sub: 'Triage, investigate & resolve wage or attendance disputes' },
+    settings:      { load: loadSettings,      title: 'System Settings',        sub: 'Configure wages, commissions, telemetry & platform flags' },
+    notifications: { load: loadNotifications, title: 'Broadcast Center',       sub: 'Dispatch real-time push & in-app announcements by role' },
   };
 
   let currentPage = 'stats';
   let statsInterval = null;
+  window.__adminPreFilter = null;
 
-  function navigate(page) {
+  function navigate(page, preFilter = null) {
     if (!pages[page]) return;
+    if (!allowedPages.includes(page)) {
+      window.showToast('Access restricted for your operational role', 'error');
+      return;
+    }
+    window.__adminPreFilter = preFilter;
     currentPage = page;
+    closeDrawer();
+
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     document.querySelector(`[data-page="${page}"]`)?.classList.add('active');
     document.getElementById('topbarTitle').textContent = pages[page].title;
     document.getElementById('topbarSub').textContent = pages[page].sub;
     document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
     document.getElementById(`page-${page}`).classList.add('active');
-    
+
     if (statsInterval) {
       clearInterval(statsInterval);
       statsInterval = null;
     }
-    
+
     pages[page].load();
 
     if (page === 'stats') {
@@ -419,79 +512,59 @@
     }
   }
 
+  window._navigateToPage = (page, preFilter = null) => navigate(page, preFilter);
+
   document.querySelectorAll('.nav-item').forEach(el => {
     el.addEventListener('click', () => navigate(el.dataset.page));
   });
 
-  // ─── Real-time Admin Job Alerts via Socket.IO ───────────────────────
+  // ─── Real-time Admin Job Alerts ─────────────────────────────────────
   let alertsCount = 0;
   const alertsList = document.getElementById('alertsList');
   const alertsBadge = document.getElementById('alertsBadge');
 
-  function addAlert(job) {
-    alertsCount++;
-    alertsBadge.textContent = alertsCount;
-    alertsBadge.style.display = 'block';
+  function addAlert(job, silent = false) {
+    if (!silent) {
+      alertsCount++;
+      alertsBadge.textContent = alertsCount > 9 ? '9+' : String(alertsCount);
+      alertsBadge.style.display = 'block';
+    }
 
-    // Remove "no alerts" placeholder
     const empty = alertsList.querySelector('[data-empty]');
     if (empty) empty.remove();
 
     const item = document.createElement('div');
-    item.style.cssText = 'padding:12px 18px;border-bottom:1px solid rgba(255,255,255,0.05);cursor:pointer;transition:background 0.2s';
+    item.style.cssText = 'padding:12px 16px;border-bottom:1px solid rgba(255,255,255,0.06);cursor:pointer;transition:background 0.2s';
     item.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
         <div>
-          <div style="font-size:13px;font-weight:700;color:#fff">💼 New Job: ${job.workType}</div>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:2px">📍 ${job.farmer?.village || '—'} · ₹${job.payPerDay}/day · ${job.workersNeeded} worker${job.workersNeeded !== 1 ? 's' : ''}</div>
-          <div style="font-size:11px;color:var(--text-dim);margin-top:2px">👤 ${job.farmer?.name || 'Farmer'} · ${job.farmer?.phone || ''}</div>
+          <div style="font-size:13px;font-weight:700;color:#fff">💼 ${escapeHtml(job.workType)}</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px">📍 ${escapeHtml(job.farmer?.village || '—')} · ₹${job.payPerDay}/day · ${job.workersNeeded} worker${job.workersNeeded !== 1 ? 's' : ''}</div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:2px">👤 ${escapeHtml(job.farmer?.name || 'Farmer')} · ${escapeHtml(job.farmer?.phone || '')}</div>
         </div>
-        <div style="font-size:10px;color:var(--text-dim);white-space:nowrap;margin-left:8px">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+        <div style="font-size:10px;color:var(--text-dim);white-space:nowrap">${new Date(job.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
       </div>
     `;
     item.addEventListener('mouseenter', () => item.style.background = 'rgba(255,255,255,0.04)');
     item.addEventListener('mouseleave', () => item.style.background = '');
     item.addEventListener('click', () => {
       document.getElementById('alertsDropdown').style.display = 'none';
-      navigate('jobs');
+      if (job.id) window._inspectJob(job.id);
+      else navigate('jobs');
     });
     alertsList.prepend(item);
 
-    // Toast popup
-    window.showToast(`🔔 New job posted: ${job.workType} in ${job.farmer?.village || 'Unknown Village'}`);
+    if (!silent) {
+      window.showToast(`New job posted: ${job.workType} in ${job.farmer?.village || 'farm'}`, 'info');
+    }
   }
 
-  // Seed existing recent alerts on load
   api.getAlerts().then(data => {
     if (data.recentJobs && data.recentJobs.length > 0) {
       alertsList.innerHTML = '';
-      const empty = document.createElement('div');
-      empty.dataset.empty = '1';
-      empty.style.cssText = 'padding:20px;text-align:center;color:var(--text-dim);font-size:13px';
-      empty.textContent = 'No new alerts';
-      data.recentJobs.slice(0, 5).forEach(j => {
-        addAlert({ ...j, farmer: j.farmer });
-      });
-      alertsCount = 0; // don't count historic items in badge
-      alertsBadge.style.display = 'none';
+      data.recentJobs.slice(0, 6).reverse().forEach(j => addAlert(j, true));
     }
   }).catch(() => {});
-
-  // Try Socket.IO for live alerts
-  try {
-    const socketScript = document.createElement('script');
-    socketScript.src = getBaseUrl() + '/socket.io/socket.io.js';
-    socketScript.onload = () => {
-      const socket = window.io(getBaseUrl(), {
-        auth: { token: getToken() },
-        transports: ['websocket']
-      });
-      socket.on('connect', () => console.log('Admin socket connected for alerts'));
-      socket.on('admin:job_created', (job) => addAlert(job));
-      socket.on('disconnect', () => console.log('Admin socket disconnected'));
-    };
-    document.head.appendChild(socketScript);
-  } catch (_) {}
 
   // Bell toggle
   document.getElementById('alertsBellBtn').addEventListener('click', (e) => {
@@ -516,102 +589,116 @@
   document.getElementById('inspectJobClose').addEventListener('click', () => {
     document.getElementById('inspectJobModal').classList.remove('open');
   });
+  document.getElementById('editMachineryCancel')?.addEventListener('click', () => {
+    document.getElementById('editMachineryModal')?.classList.remove('open');
+  });
 
   // Global inspect functions
   window._inspectUser = async (id) => {
     try {
-      const data = await api.getUsers();
-      const u = (data.users || []).find(user => user.id === id);
+      const data = await api.getUserById(id);
+      const u = data.user;
       if (!u) {
         window.showToast('User not found', 'error');
         return;
       }
       document.getElementById('inspectUserTitle').textContent = u.name || 'Anonymous User';
-      document.getElementById('inspectUserSubtitle').textContent = `Role: ${u.role?.toUpperCase()} • Ph: ${u.phone} • ID: ${u.id}`;
-      
-      let animalsHtml = '—';
+      document.getElementById('inspectUserSubtitle').textContent = `Role: ${u.role?.toUpperCase()} • Ph: ${u.phone} • ID: ${u.id.slice(-8).toUpperCase()}`;
+
+      let animalsHtml = '<span style="color:var(--text-dim)">None listed</span>';
       if (u.animals && u.animals.length > 0) {
-        animalsHtml = u.animals.map(a => `<span class="badge badge-gray" style="margin:2px">${a.type} (${a.count})</span>`).join('');
+        animalsHtml = u.animals.map(a => `<span class="badge badge-gray" style="margin:2px">${escapeHtml(a.type)} (${a.count})</span>`).join('');
       }
 
-      let cropsHtml = '—';
+      let cropsHtml = '<span style="color:var(--text-dim)">None listed</span>';
       try {
         const crops = typeof u.skills === 'string' ? JSON.parse(u.skills) : (u.skills || []);
         if (crops.length > 0) {
-          cropsHtml = crops.map(c => `<span class="badge badge-purple" style="margin:2px">${c}</span>`).join('');
+          cropsHtml = crops.map(c => `<span class="badge badge-purple" style="margin:2px">${escapeHtml(c)}</span>`).join('');
         }
-      } catch(_) {}
+      } catch (_) {}
+
+      const langLabel = u.language === 'te' ? 'తెలుగు (te)' : u.language === 'hi' ? 'हिन्दी (hi)' : 'English (en)';
 
       document.getElementById('inspectUserContent').innerHTML = `
-        <div style="display:flex;gap:20px;align-items:center;margin-bottom:20px;background:rgba(255,255,255,0.02);padding:16px;border-radius:16px;border:1px solid var(--glass-border)">
-          <div class="avatar" style="width:64px;height:64px;font-size:24px;background:linear-gradient(135deg, var(--primary), var(--accent))">${u.name ? escapeHtml(u.name.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase()) : '?'}</div>
-          <div>
-            <div style="font-size:18px;font-weight:800;color:#fff">${escapeHtml(u.name) || '—'}</div>
-            <div style="font-size:13px;color:var(--text-muted)">Village: <b>${escapeHtml(u.village) || '—'}</b></div>
-            <div style="font-size:13px;color:var(--text-muted);margin-top:2px">Language: <b>${u.language === 'te' ? 'తెలుగు (te)' : 'English (en)'}</b></div>
+        <div style="display:flex;gap:16px;align-items:center;margin-bottom:16px;background:rgba(255,255,255,0.03);padding:16px;border-radius:14px;border:1px solid var(--glass-border)">
+          <div class="avatar" style="width:58px;height:58px;font-size:20px;background:linear-gradient(135deg, var(--primary), var(--accent))">${u.name ? escapeHtml(u.name.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase()) : '?'}</div>
+          <div style="flex:1">
+            <div style="font-size:17px;font-weight:800;color:#fff">${escapeHtml(u.name) || '—'}</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px">📍 ${escapeHtml(u.village) || '—'} · 🌐 ${langLabel}</div>
+            <div style="margin-top:6px"><span class="badge ${u.status === 'suspended' ? 'badge-red' : 'badge-green'}">${escapeHtml(u.status || 'offline')}</span></div>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
-          <div style="background:rgba(0,0,0,0.2);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
-            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Profile Details</div>
-            <div style="font-size:14px;color:#fff;font-weight:600;margin-top:4px">Age: ${u.age || '—'} • Gender: ${u.gender || '—'}</div>
-            <div style="font-size:14px;color:#fff;font-weight:600;margin-top:2px">Exp: ${u.experience ? u.experience + ' years' : '—'}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
+          <div style="background:rgba(0,0,0,0.24);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
+            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Profile &amp; Land</div>
+            <div style="font-size:13.5px;color:#fff;font-weight:600;margin-top:5px">Age: ${u.age || '—'} • Gender: ${escapeHtml(u.gender || '—')}</div>
+            <div style="font-size:13px;color:var(--text-muted);margin-top:3px">Exp: ${u.experience ? u.experience + ' yrs' : '—'} • Land: ${u.landAcres ? u.landAcres + ' ac' : '—'}</div>
           </div>
-          <div style="background:rgba(0,0,0,0.2);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
-            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Platform Performance</div>
-            <div style="font-size:14px;color:var(--warning);font-weight:800;margin-top:4px">★ ${u.ratingAvg ? Number(u.ratingAvg).toFixed(1) : 'Unrated'} (${u.ratingCount || 0} ratings)</div>
-            <div style="font-size:13px;color:var(--text-muted);margin-top:2px">Jobs: ${u._count?.jobsPosted || u._count?.attendances || 0} completed</div>
+          <div style="background:rgba(0,0,0,0.24);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
+            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Performance</div>
+            <div style="font-size:14px;color:var(--warning);font-weight:800;margin-top:5px">★ ${u.ratingAvg ? Number(u.ratingAvg).toFixed(1) : 'Unrated'} (${u.ratingCount || 0} reviews)</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:3px">Jobs: ${u._count?.jobsPosted || 0} posted · ${u._count?.attendances || 0} shifts</div>
           </div>
         </div>
-        <div style="background:rgba(0,0,0,0.2);padding:16px;border-radius:16px;border:1px solid var(--glass-border);margin-bottom:12px">
-          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;margin-bottom:8px">Crops &amp; Agriculture Portfolio</div>
-          <div style="font-size:13px;color:var(--text-muted);margin-bottom:4px">Crops Grown:</div>
-          <div style="margin-bottom:12px">${cropsHtml}</div>
-          <div style="font-size:13px;color:var(--text-muted);margin-bottom:4px">Animals Reared:</div>
+        <div style="background:rgba(0,0,0,0.24);padding:14px;border-radius:14px;border:1px solid var(--glass-border)">
+          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;margin-bottom:8px">Skills / Crops &amp; Livestock</div>
+          <div style="margin-bottom:10px">${cropsHtml}</div>
           <div>${animalsHtml}</div>
         </div>
       `;
       document.getElementById('inspectUserModal').classList.add('open');
-    } catch(e) { window.showToast(e.message, 'error'); }
+    } catch (e) { window.showToast(e.message, 'error'); }
   };
 
   window._inspectJob = async (id) => {
     try {
-      const data = await api.getJobs();
-      const j = (data.jobs || []).find(job => job.id === id);
+      const data = await api.getJobById(id);
+      const j = data.job;
       if (!j) {
         window.showToast('Job not found', 'error');
         return;
       }
       document.getElementById('inspectJobTitle').textContent = `Job: ${j.workType}`;
-      document.getElementById('inspectJobSubtitle').textContent = `ID: ${j.id} • Posted on ${new Date(j.createdAt).toLocaleDateString()}`;
-      
+      document.getElementById('inspectJobSubtitle').textContent = `ID: #${j.id.slice(-8).toUpperCase()} • Posted ${new Date(j.createdAt).toLocaleDateString()}`;
+
+      const steps = ['pending', 'accepted', 'in_progress', 'completed'];
+      const curIdx = steps.indexOf(j.status === 'matched' ? 'accepted' : j.status);
+      const stepperHtml = j.status === 'cancelled'
+        ? `<span class="badge badge-red">Cancelled</span>`
+        : `<div style="display:flex;gap:6px;margin-top:8px">${steps.map((s, i) => `
+            <div style="flex:1;padding:6px 8px;border-radius:8px;text-align:center;font-size:11px;font-weight:700;text-transform:capitalize;background:${i <= curIdx ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.04)'};color:${i <= curIdx ? '#34d399' : 'var(--text-dim)'};border:1px solid ${i <= curIdx ? 'rgba(16,185,129,0.4)' : 'var(--glass-border)'}">${s.replace('_', ' ')}</div>
+          `).join('')}</div>`;
+
       document.getElementById('inspectJobContent').innerHTML = `
-        <div style="background:rgba(255,255,255,0.02);padding:16px;border-radius:16px;border:1px solid var(--glass-border);margin-bottom:16px">
-          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;margin-bottom:6px">Farmer Details</div>
+        <div style="background:rgba(255,255,255,0.03);padding:14px 16px;border-radius:14px;border:1px solid var(--glass-border);margin-bottom:14px">
+          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;margin-bottom:6px">Lifecycle Progress</div>
+          ${stepperHtml}
+        </div>
+        <div style="background:rgba(255,255,255,0.03);padding:14px 16px;border-radius:14px;border:1px solid var(--glass-border);margin-bottom:14px">
+          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;margin-bottom:6px">Employer / Farmer</div>
           <div style="font-size:15px;font-weight:800;color:#fff">${escapeHtml(j.farmer?.name) || '—'}</div>
-          <div style="font-size:13px;color:var(--text-muted)">Phone: <b>${escapeHtml(j.farmer?.phone) || '—'}</b></div>
-          <div style="font-size:13px;color:var(--text-muted)">Location: 📍 <b>${escapeHtml(j.farmer?.village) || '—'}</b></div>
+          <div style="font-size:13px;color:var(--text-muted)">Ph: <b>${escapeHtml(j.farmer?.phone) || '—'}</b> · 📍 ${escapeHtml(j.farmAddress || j.farmer?.village || '—')}</div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
-          <div style="background:rgba(0,0,0,0.2);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
-            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Salary &amp; Capacity</div>
-            <div style="font-size:18px;color:var(--primary);font-weight:900;margin-top:4px">₹${j.payPerDay}/day</div>
-            <div style="font-size:13px;color:var(--text-muted);margin-top:2px">Workers: <b>${j.workersNeeded}</b> requested</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
+          <div style="background:rgba(0,0,0,0.24);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
+            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Wage &amp; Headcount</div>
+            <div style="font-size:18px;color:var(--primary-dark);font-weight:800;margin-top:4px">₹${j.payPerDay}/day</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px">Workers: <b>${j.workersNeeded}</b> · Applied: <b>${j._count?.applications ?? 0}</b></div>
           </div>
-          <div style="background:rgba(0,0,0,0.2);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
-            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Job Specifications</div>
-            <div style="font-size:15px;color:#fff;font-weight:700;margin-top:4px;text-transform:capitalize">Type: ${j.workerType || 'individual'}</div>
-            <div style="font-size:13px;color:var(--text-muted);margin-top:2px">Duration: <b>${j.durationDays || '1'} days</b></div>
+          <div style="background:rgba(0,0,0,0.24);padding:12px;border-radius:12px;border:1px solid var(--glass-border)">
+            <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700">Activity &amp; Duration</div>
+            <div style="font-size:14px;color:#fff;font-weight:700;margin-top:4px;text-transform:capitalize">${escapeHtml(j.workerType || 'individual')} • ${j.durationDays || '1'} day(s)</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px">Check-ins: <b>${j._count?.attendances ?? 0}</b> · Payments: <b>${j._count?.payments ?? 0}</b></div>
           </div>
         </div>
-        <div style="background:rgba(0,0,0,0.2);padding:14px;border-radius:14px;border:1px solid var(--glass-border);margin-bottom:12px">
-          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;margin-bottom:6px">Job Description &amp; Instructions</div>
-          <div style="font-size:13px;color:var(--text);line-height:1.4">${j.description || 'No specific instructions provided.'}</div>
+        <div style="background:rgba(0,0,0,0.24);padding:14px;border-radius:14px;border:1px solid var(--glass-border)">
+          <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;margin-bottom:6px">Job Instructions</div>
+          <div style="font-size:13px;color:var(--text);line-height:1.45">${escapeHtml(j.description || 'No specific instructions provided.')}</div>
         </div>
       `;
       document.getElementById('inspectJobModal').classList.add('open');
-    } catch(e) { window.showToast(e.message, 'error'); }
+    } catch (e) { window.showToast(e.message, 'error'); }
   };
 
   // Command Palette Handler
@@ -621,14 +708,13 @@
 
   const openCommandPalette = () => {
     cpInput.value = '';
-    cpResults.innerHTML = '<div style="padding:12px;color:var(--text-dim);font-size:13px;text-align:center">Start typing to search anything...</div>';
+    cpResults.innerHTML = '<div style="padding:14px;color:var(--text-dim);font-size:13px;text-align:center">Type to search across the entire platform...</div>';
     cpModal.classList.add('open');
-    setTimeout(() => cpInput.focus(), 100);
+    setTimeout(() => cpInput.focus(), 80);
   };
 
   document.getElementById('topbarSearchTrigger').addEventListener('click', openCommandPalette);
 
-  // Ctrl+K key shortcut
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
       e.preventDefault();
@@ -638,113 +724,86 @@
       cpModal.classList.remove('open');
       document.getElementById('inspectUserModal').classList.remove('open');
       document.getElementById('inspectJobModal').classList.remove('open');
+      document.getElementById('editMachineryModal')?.classList.remove('open');
     }
   });
 
-  cpInput.addEventListener('input', async () => {
+  let cpTimer = null;
+  cpInput.addEventListener('input', () => {
+    clearTimeout(cpTimer);
     const q = cpInput.value.trim().toLowerCase();
     if (!q) {
-      cpResults.innerHTML = '<div style="padding:12px;color:var(--text-dim);font-size:13px;text-align:center">Start typing to search anything...</div>';
+      cpResults.innerHTML = '<div style="padding:14px;color:var(--text-dim);font-size:13px;text-align:center">Type to search across the entire platform...</div>';
       return;
     }
 
-    try {
-      const [uData, jData, dData, mData] = await Promise.all([
-        api.getUsers(),
-        api.getJobs(),
-        api.getDisputes(),
-        api.getMachinery()
-      ]);
+    cpTimer = setTimeout(async () => {
+      try {
+        const qs = `?search=${encodeURIComponent(q)}&limit=5`;
+        const [uData, jData, dData, mData] = await Promise.all([
+          allowedPages.includes('users') ? api.getUsers(qs).catch(() => ({ users: [] })) : Promise.resolve({ users: [] }),
+          allowedPages.includes('jobs') ? api.getJobs(qs).catch(() => ({ jobs: [] })) : Promise.resolve({ jobs: [] }),
+          allowedPages.includes('disputes') ? api.getDisputes(qs).catch(() => ({ disputes: [] })) : Promise.resolve({ disputes: [] }),
+          allowedPages.includes('machinery') ? api.getMachinery(qs).catch(() => ({ machinery: [] })) : Promise.resolve({ machinery: [] })
+        ]);
 
-      const users = (uData.users || []).filter(u => `${u.name} ${u.phone} ${u.village}`.toLowerCase().includes(q)).slice(0, 4);
-      const jobs = (jData.jobs || []).filter(j => `${j.workType} ${j.farmer?.name}`.toLowerCase().includes(q)).slice(0, 4);
-      const machinery = (mData.machinery || []).filter(m => `${m.name} ${m.type} ${m.owner?.name}`.toLowerCase().includes(q)).slice(0, 3);
-      const disputes = (dData.disputes || []).filter(d => `${d.category} ${d.description}`.toLowerCase().includes(q)).slice(0, 2);
-      
-      const navs = Object.entries(pages).filter(([k, p]) => p.title.toLowerCase().includes(q) || k.toLowerCase().includes(q));
+        const users = (uData.users || []).slice(0, 4);
+        const jobs = (jData.jobs || []).slice(0, 4);
+        const machinery = (mData.machinery || []).slice(0, 3);
+        const disputes = (dData.disputes || []).slice(0, 2);
+        const navs = Object.entries(pages).filter(([k, p]) => allowedPages.includes(k) && (p.title.toLowerCase().includes(q) || k.toLowerCase().includes(q)));
 
-      let html = '';
+        let html = '';
 
-      if (navs.length > 0) {
-        html += '<div style="font-size:11px;color:var(--primary);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px">Navigation Pages</div>';
-        navs.forEach(([k, p]) => {
-          html += `
-            <div style="padding:10px 12px;border-radius:10px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;transition:var(--transition)" class="cp-item" onclick="window._cpNavigate('${k}')">
-              <span style="font-weight:600;font-size:13px">⊞ Go to ${p.title}</span>
-              <span style="font-size:11px;color:var(--text-dim)">Section</span>
-            </div>
-          `;
-        });
+        if (navs.length > 0) {
+          html += '<div style="font-size:10.5px;color:var(--primary-dark);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:6px 12px 4px">Pages</div>';
+          navs.forEach(([k, p]) => {
+            html += `<div class="cp-item" onclick="window._cpNavigate('${k}')"><span style="font-weight:600;font-size:13px">⊞ ${escapeHtml(p.title)}</span><span style="font-size:11px;color:var(--text-dim)">Open</span></div>`;
+          });
+        }
+        if (users.length > 0) {
+          html += '<div style="font-size:10.5px;color:var(--accent);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px">Users</div>';
+          users.forEach(u => {
+            html += `<div class="cp-item" onclick="window._cpUser('${u.id}')"><span style="font-weight:600;font-size:13px">👤 ${escapeHtml(u.name || 'Unnamed')} (${escapeHtml(u.role)})</span><span style="font-size:11px;color:var(--text-dim)">${escapeHtml(u.phone)}</span></div>`;
+          });
+        }
+        if (jobs.length > 0) {
+          html += '<div style="font-size:10.5px;color:var(--info);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px">Jobs</div>';
+          jobs.forEach(j => {
+            html += `<div class="cp-item" onclick="window._cpJob('${j.id}')"><span style="font-weight:600;font-size:13px">💼 ${escapeHtml(j.workType)} (₹${j.payPerDay}/day)</span><span style="font-size:11px;color:var(--text-dim)">${escapeHtml(j.farmer?.name || '')}</span></div>`;
+          });
+        }
+        if (machinery.length > 0) {
+          html += '<div style="font-size:10.5px;color:var(--warning);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px">Machinery</div>';
+          machinery.forEach(m => {
+            html += `<div class="cp-item" onclick="window._cpNavigate('machinery')"><span style="font-weight:600;font-size:13px">🚜 ${escapeHtml(m.name)} (${escapeHtml(m.type)})</span><span style="font-size:11px;color:var(--text-dim)">₹${m.pricePerHour}/hr</span></div>`;
+          });
+        }
+        if (disputes.length > 0) {
+          html += '<div style="font-size:10.5px;color:var(--danger);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px">Disputes</div>';
+          disputes.forEach(d => {
+            html += `<div class="cp-item" onclick="window._cpNavigate('disputes')"><span style="font-weight:600;font-size:13px">⚠️ ${escapeHtml(d.category)} (${escapeHtml(d.status)})</span><span style="font-size:11px;color:var(--text-dim)">${escapeHtml(d.initiator?.name || '')}</span></div>`;
+          });
+        }
+
+        if (!html) html = '<div style="padding:16px;color:var(--text-dim);font-size:13px;text-align:center">No matches found.</div>';
+        cpResults.innerHTML = html;
+      } catch {
+        cpResults.innerHTML = '<div style="padding:12px;color:var(--danger);font-size:13px;text-align:center">Error searching platform data.</div>';
       }
-
-      if (users.length > 0) {
-        html += '<div style="font-size:11px;color:var(--accent);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px;margin-top:8px">Users</div>';
-        users.forEach(u => {
-          html += `
-            <div style="padding:10px 12px;border-radius:10px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;transition:var(--transition)" class="cp-item" onclick="window._cpUser('${u.id}')">
-              <span style="font-weight:600;font-size:13px">👤 ${u.name || ''} (${u.role})</span>
-              <span style="font-size:11px;color:var(--text-dim)">Ph: ${u.phone}</span>
-            </div>
-          `;
-        });
-      }
-
-      if (jobs.length > 0) {
-        html += '<div style="font-size:11px;color:var(--info);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px;margin-top:8px">Jobs</div>';
-        jobs.forEach(j => {
-          html += `
-            <div style="padding:10px 12px;border-radius:10px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;transition:var(--transition)" class="cp-item" onclick="window._cpJob('${j.id}')">
-              <span style="font-weight:600;font-size:13px">💼 ${j.workType} (₹${j.payPerDay}/day)</span>
-              <span style="font-size:11px;color:var(--text-dim)">Farmer: ${j.farmer?.name || ''}</span>
-            </div>
-          `;
-        });
-      }
-
-      if (machinery.length > 0) {
-        html += '<div style="font-size:11px;color:var(--warning);text-transform:uppercase;font-weight:800;letter-spacing:1px;padding:8px 12px 4px;margin-top:8px">Machinery</div>';
-        machinery.forEach(m => {
-          html += `
-            <div style="padding:10px 12px;border-radius:10px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;transition:var(--transition)" class="cp-item" onclick="window._cpNavigate('machinery')">
-              <span style="font-weight:600;font-size:13px">🚜 ${m.name} (${m.type})</span>
-              <span style="font-size:11px;color:var(--text-dim)">₹${m.pricePerHour}/hr</span>
-            </div>
-          `;
-        });
-      }
-
-      if (html === '') {
-        html = '<div style="padding:16px;color:var(--text-dim);font-size:13px;text-align:center">No matches found.</div>';
-      }
-
-      cpResults.innerHTML = html;
-    } catch (err) {
-      cpResults.innerHTML = `<div style="padding:12px;color:var(--danger);font-size:13px;text-align:center">Error fetching data.</div>`;
-    }
+    }, 180);
   });
 
-  window._cpNavigate = (page) => {
-    cpModal.classList.remove('open');
-    navigate(page);
-  };
-
-  window._cpUser = (id) => {
-    cpModal.classList.remove('open');
-    navigate('users');
-    setTimeout(() => window._inspectUser(id), 200);
-  };
-
-  window._cpJob = (id) => {
-    cpModal.classList.remove('open');
-    navigate('jobs');
-    setTimeout(() => window._inspectJob(id), 200);
-  };
+  window._cpNavigate = (page) => { cpModal.classList.remove('open'); navigate(page); };
+  window._cpUser = (id) => { cpModal.classList.remove('open'); window._inspectUser(id); };
+  window._cpJob = (id) => { cpModal.classList.remove('open'); window._inspectJob(id); };
 
   document.getElementById('refreshBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshBtn');
     btn.classList.add('spinning');
+    refreshSidebarBadges();
     Promise.resolve(pages[currentPage].load()).finally(() => {
-      setTimeout(() => btn.classList.remove('spinning'), 600);
+      setTimeout(() => btn.classList.remove('spinning'), 500);
     });
   });
 
@@ -755,19 +814,15 @@
   document.getElementById('editUserCancel').addEventListener('click', () => {
     document.getElementById('editUserModal').classList.remove('open');
   });
-
   document.getElementById('resolveDisputeCancel').addEventListener('click', () => {
     document.getElementById('resolveDisputeModal').classList.remove('open');
   });
-
   document.getElementById('settleCancelBtn')?.addEventListener('click', () => {
     document.getElementById('settlePaymentModal')?.classList.remove('open');
   });
-
   document.getElementById('voucherCloseBtn')?.addEventListener('click', () => {
     document.getElementById('payoutVoucherModal')?.classList.remove('open');
   });
-
   document.getElementById('voucherCloseTop')?.addEventListener('click', () => {
     document.getElementById('payoutVoucherModal')?.classList.remove('open');
   });
@@ -780,11 +835,13 @@
 
   window.showToast = (msg, type = 'success') => {
     const t = document.getElementById('toast');
-    t.textContent = (type === 'success' ? '✓ ' : '✕ ') + msg;
+    const icon = type === 'success' ? '✓ ' : type === 'info' ? '⚡ ' : '✕ ';
+    t.textContent = icon + msg;
     t.className = `toast ${type} show`;
-    setTimeout(() => t.classList.remove('show'), 3000);
+    setTimeout(() => t.classList.remove('show'), 3200);
   };
 
+  refreshSidebarBadges();
   navigate('stats');
 </script>
 </body>

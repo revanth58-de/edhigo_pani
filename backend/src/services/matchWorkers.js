@@ -114,6 +114,7 @@ const matchWorkers = async (job) => {
     select: {
       id: true,
       name: true,
+      pushToken: true,
       skills: true,
       location: true,
       status: true,

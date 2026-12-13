@@ -209,7 +209,10 @@ describe('WorkerMachineryScreen', () => {
       fireEvent.press(acceptBtn);
     });
 
-    // Check updateBookingStatus was called
-    expect(machineryService.updateBookingStatus).toHaveBeenCalledWith('b-pending', 'confirmed');
+    // Check updateBookingStatus was called and post-update refresh settled
+    await waitFor(() => {
+      expect(machineryService.updateBookingStatus).toHaveBeenCalledWith('b-pending', 'confirmed');
+      expect(machineryService.getOwnerListings).toHaveBeenCalledTimes(2);
+    });
   });
 });

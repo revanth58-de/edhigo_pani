@@ -76,10 +76,27 @@ apiClient.interceptors.request.use((config) => {
 //   2. Auto-refresh access token on 401 and retry the original request
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 apiClient.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        try {
+            const useConfigStore = require('../store/configStore').default;
+            if (useConfigStore.getState().maintenanceMode) {
+                useConfigStore.getState().setMaintenanceMode(false);
+            }
+        } catch (_) {}
+        return response;
+    },
     async (error) => {
         const status = error.response?.status;
         const originalRequest = error.config;
+
+        // If backend reports admin-enabled Maintenance Mode, do NOT retry as a transient tunnel glitch
+        if (status === 503 && error.response?.data?.maintenanceMode) {
+            try {
+                const useConfigStore = require('../store/configStore').default;
+                useConfigStore.getState().setMaintenanceMode(true, error.response.data.error);
+            } catch (_) {}
+            return Promise.reject(error);
+        }
 
         const isTransientNetworkError = 
             status === 408 || 
@@ -307,6 +324,16 @@ export const notificationAPI = {
     markAsRead: (id) => apiClient.patch(`/notifications/${id}/read`),
     markAllAsRead: () => apiClient.post('/notifications/read-all'),
     clearNotifications: () => apiClient.delete('/notifications'),
+    subscribe: (email) => apiClient.post('/notifications/subscribe', { email }),
+};
+
+// ─── AI Chat & Runtime Config API ───
+export const chatAPI = {
+    askAI: (message) => apiClient.post('/chats/ai', { message }),
+};
+
+export const configAPI = {
+    getConfig: () => apiClient.get('/config'),
 };
 
 // ─── Machinery API (F8) ───

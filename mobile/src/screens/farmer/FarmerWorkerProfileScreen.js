@@ -104,7 +104,7 @@ const FarmerWorkerProfileScreen = ({ route, navigation }) => {
 
         <View style={styles.profileSummary}>
           <Image
-            source={{ uri: currentWorker.photoUrl || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200&auto=format&fit=crop' }}
+            source={currentWorker.photoUrl ? { uri: currentWorker.photoUrl } : require('../../../assets/dinasari_emblem.png')}
             style={styles.avatar}
           />
           <Text style={styles.workerName}>{currentWorker.name || 'Worker'}</Text>

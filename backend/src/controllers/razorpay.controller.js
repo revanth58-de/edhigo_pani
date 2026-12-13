@@ -165,9 +165,9 @@ const verifyPayment = async (req, res, next) => {
       });
 
       const parsedAmount = parseFloat(amount || (booking.totalPrice || booking.price || 1000));
-      let commissionPct = 0.05;
+      let commissionPct = 0.10;
       try {
-        const setting = await prisma.systemSetting.findUnique({ where: { key: 'app.platformCommission' } });
+        const setting = await prisma.systemSetting.findUnique({ where: { key: 'rents.machineryCommission' } });
         if (setting) commissionPct = parseFloat(setting.value) / 100;
       } catch (err) {}
       

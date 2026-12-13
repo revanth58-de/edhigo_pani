@@ -199,11 +199,45 @@ const testPush = async (req, res, next) => {
   }
 };
 
+/**
+ * Subscribe user email to agricultural updates
+ * POST /api/notifications/subscribe
+ */
+const subscribeNewsletter = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const email = (req.body?.email || '').trim().toLowerCase();
+    const emailRegex = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
+    if (!email || !emailRegex.test(email)) {
+      return res.status(400).json({ success: false, error: 'Please provide a valid email address' });
+    }
+
+    await prisma.notification.create({
+      data: {
+        userId,
+        title: '📩 Subscribed to Dinasari Updates',
+        body: `You are subscribed to agricultural trends & updates at ${email}.`,
+        data: { type: 'newsletter_subscription', email },
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Subscribed successfully to agricultural updates',
+      email,
+    });
+  } catch (error) {
+    logger.error('Subscribe newsletter error', { message: error.message });
+    next(error);
+  }
+};
+
 module.exports = {
   getNotifications,
   markAsRead,
   markAllAsRead,
   clearNotifications,
   testPush,
+  subscribeNewsletter,
 };
 

@@ -182,14 +182,17 @@ const WorkerHomeScreen = ({ navigation, route }) => {
         `Work Type: ${offer.workType}\n💰 ₹${offer.payPerDay}/day\n📍 ${offer.distanceLabel || 'Nearby'}`,
         [
           { text: 'Ignore', style: 'cancel' },
-          { text: 'View Offer', onPress: () => navigationRef.current.navigate('JobOffer', { job: { ...offer, id: offer.jobId } }) },
+          { text: 'View Offer', onPress: () => navigation.navigate('JobOffer', { job: { ...offer, id: offer.jobId } }) },
         ]
       );
     };
 
     socketService.onJobTaken(handleJobTaken);
     socketService.onNewOffer(handleNewOffer);
-    return () => { socketService.offJobTaken(); socketService.offNewOffer(); };
+    return () => {
+      socketService.offJobTaken(handleJobTaken);
+      socketService.offNewOffer(handleNewOffer);
+    };
   }, [user?.id]);
 
   // ── Handlers ─────────────────────────────────────────────────────────────────

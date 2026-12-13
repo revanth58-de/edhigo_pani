@@ -3,6 +3,7 @@ const { matchWorkers } = require('../services/matchWorkers');
 const { logger } = require('../middleware/errorHandler');
 const { JobStatus, GroupStatus } = require('../config/enums');
 const {
+  notifyWorkersNewJob,
   notifyFarmerJobAccepted,
   notifyFarmerJobWithdrawn,
   notifyWorkerJobCancelled
@@ -159,10 +160,13 @@ const acceptJob = async (req, res) => {
       timeout: 15000,
     });
 
-    // 📲 Push to farmer even if app is closed
-    if (farmerFull?.pushToken) {
-      await notifyFarmerJobAccepted(farmerFull.id, farmerFull.pushToken, workerDetails, job);
-    }
+    // 📲 Notify farmer via DB/Socket + Push (even if farmer has no pushToken yet)
+    await notifyFarmerJobAccepted(
+      farmerFull?.id || job.farmer.id,
+      farmerFull?.pushToken || null,
+      workerDetails,
+      job
+    );
 
     const io = req.app.get('io');
     if (io) {
@@ -257,61 +261,65 @@ const withdrawJob = async (req, res) => {
     ]);
 
     const io = req.app.get('io');
-    if (io) {
-      // 1️⃣ Tell the farmer the worker withdrew
-      // NOTE: must select pushToken here — without it, push notification never fires
-      const fullJob = await prisma.job.findUnique({
-        where: { id },
-        include: { farmer: { select: { id: true, pushToken: true } } },
+    // 1️⃣ Tell the farmer the worker withdrew (always run DB/push even if io isn't present)
+    const fullJob = await prisma.job.findUnique({
+      where: { id },
+      include: { farmer: { select: { id: true, pushToken: true } } },
+    });
+
+    if (io && fullJob?.farmer?.id) {
+      io.to(`user:${fullJob.farmer.id}`).emit('job:withdrawn', {
+        jobId: id,
+        workerId,
+        message: 'The worker has cancelled. Job is now open again.',
       });
+    }
 
-      if (fullJob?.farmer?.id) {
-        io.to(`user:${fullJob.farmer.id}`).emit('job:withdrawn', {
-          jobId: id,
-          workerId,
-          message: 'The worker has cancelled. Job is now open again.',
-        });
-      }
+    // 📲 Push + DB notification to farmer
+    if (fullJob?.farmer?.id) {
+      await notifyFarmerJobWithdrawn(fullJob.farmer.id, fullJob.farmer.pushToken || null, fullJob);
+    }
 
-      // 📲 Push to farmer
-      const farmerPushToken = fullJob?.farmer?.pushToken;
-      if (farmerPushToken) {
-        await notifyFarmerJobWithdrawn(fullJob.farmer.id, farmerPushToken, fullJob);
-      }
-
-      // 2️⃣ Re-run smart matching and re-notify matched workers (Radio System)
+    // 2️⃣ Re-run smart matching and re-notify matched workers (Radio System)
+    if (fullJob) {
       try {
         const matchedWorkers = await matchWorkers({
-          farmerId: fullJob?.farmerId,
-          radiusKm: fullJob?.radiusKm,
-          workType: fullJob?.workType,
-          workerType: fullJob?.workerType,
-          workersNeeded: fullJob?.workersNeeded,  // ← required for group size filtering
-          farmLatitude: fullJob?.farmLatitude,
-          farmLongitude: fullJob?.farmLongitude,
+          farmerId: fullJob.farmerId,
+          radiusKm: fullJob.radiusKm,
+          workType: fullJob.workType,
+          workerType: fullJob.workerType,
+          workersNeeded: fullJob.workersNeeded,  // ← required for group size filtering
+          farmLatitude: fullJob.farmLatitude,
+          farmLongitude: fullJob.farmLongitude,
         });
 
-        matchedWorkers.forEach((worker) => {
-          // Don't re-notify the worker who just withdrew
-          if (worker.id === workerId) return;
+        // Don't re-notify the worker who just withdrew
+        const eligibleWorkers = matchedWorkers.filter((worker) => worker.id !== workerId);
 
-          io.to(`user:${worker.id}`).emit('job:new-offer', {
-            jobId: fullJob.id,
-            workType: fullJob.workType,
-            payPerDay: fullJob.payPerDay,
-            farmAddress: fullJob.farmAddress,
-            farmLatitude: fullJob.farmLatitude,
-            farmLongitude: fullJob.farmLongitude,
-            distanceKm: worker.distanceKm,
-            distanceLabel: worker.distanceKm != null
-              ? `${worker.distanceKm} km away`
-              : 'Nearby',
-            workersNeeded: fullJob.workersNeeded,
-            reOpened: true,
+        if (io) {
+          eligibleWorkers.forEach((worker) => {
+            io.to(`user:${worker.id}`).emit('job:new-offer', {
+              jobId: fullJob.id,
+              workType: fullJob.workType,
+              workerType: fullJob.workerType,
+              groupId: worker.groupId || null,
+              payPerDay: fullJob.payPerDay,
+              farmAddress: fullJob.farmAddress,
+              farmLatitude: fullJob.farmLatitude,
+              farmLongitude: fullJob.farmLongitude,
+              distanceKm: worker.distanceKm,
+              distanceLabel: worker.distanceKm != null
+                ? `${worker.distanceKm} km away`
+                : 'Nearby',
+              workersNeeded: fullJob.workersNeeded,
+              reOpened: true,
+            });
           });
-        });
+        }
 
-        logger.info(`Re-notified ${matchedWorkers.length} workers that job ${id} is open again`);
+        await notifyWorkersNewJob(eligibleWorkers, fullJob, { reOpened: true });
+
+        logger.info(`Re-notified ${eligibleWorkers.length} workers that job ${id} is open again`);
       } catch (matchErr) {
         logger.error('Re-matching error after withdrawal', { message: matchErr.message });
       }

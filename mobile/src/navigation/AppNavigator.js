@@ -351,6 +351,21 @@ const AppNavigator = () => {
     let notificationListener = null;
     let responseListener = null;
 
+    const navigateFromNotificationData = (data) => {
+      if (data?.screen && navigationRef.current?.navigate) {
+        const isLeader = user?.role === 'leader';
+        if ((data.screen === 'JobOffer' || data.screen === 'GroupJobOffer') && isLeader) {
+          navigationRef.current.navigate('GroupJobOffer', {
+            groupId: data.groupId || data.params?.groupId || null,
+            jobData: data.params?.jobData || data.params?.job || { ...data, id: data.jobId || data.params?.job?.id },
+            workerCount: data.workersNeeded || data.params?.workerCount,
+          });
+        } else {
+          navigationRef.current.navigate(data.screen, data.params || data);
+        }
+      }
+    };
+
     const registerPush = async () => {
       if (Platform.OS === 'web') return;
       if (isExpoGo) {
@@ -358,6 +373,18 @@ const AppNavigator = () => {
         return;
       }
       try {
+        if (Platform.OS === 'android' && Notifications.setNotificationChannelAsync) {
+          await Notifications.setNotificationChannelAsync('default', {
+            name: 'Dinasari Notifications',
+            importance: Notifications.AndroidImportance.MAX,
+            vibrationPattern: [0, 250, 250, 250],
+            lightColor: '#2E7D32',
+            sound: 'default',
+            enableVibrate: true,
+            showBadge: true,
+          });
+        }
+
         const { status: existingStatus } = await Notifications.getPermissionsAsync();
         let finalStatus = existingStatus;
         if (existingStatus !== 'granted') {
@@ -393,7 +420,23 @@ const AppNavigator = () => {
 
         if (token) {
           console.log('📲 Push Token Registered (Expo / FCM):', token);
-          await authAPI.updateProfile({ pushToken: token });
+          const profilePayload = { pushToken: token };
+
+          // Also sync current GPS coordinates if location permission is already granted,
+          // so matchWorkers can find this worker even if they haven't opened WorkerHome yet.
+          try {
+            const Location = await import('expo-location');
+            const perm = await Location.getForegroundPermissionsAsync();
+            if (perm?.status === 'granted') {
+              const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+              if (loc?.coords?.latitude != null && loc?.coords?.longitude != null) {
+                profilePayload.latitude = loc.coords.latitude;
+                profilePayload.longitude = loc.coords.longitude;
+              }
+            }
+          } catch (_) {}
+
+          await authAPI.updateProfile(profilePayload);
         } else {
           console.warn("Could not retrieve push token. Skipping registration.");
         }
@@ -406,6 +449,18 @@ const AppNavigator = () => {
 
     if (Platform.OS !== 'web' && !isExpoGo) {
       try {
+        // Cold-start launch from tapping a notification while app was closed
+        if (Notifications.getLastNotificationResponseAsync) {
+          Notifications.getLastNotificationResponseAsync()
+            .then((response) => {
+              const data = response?.notification?.request?.content?.data;
+              if (data) {
+                setTimeout(() => navigateFromNotificationData(data), 400);
+              }
+            })
+            .catch(() => {});
+        }
+
         // Foreground notification handler
         notificationListener = Notifications.addNotificationReceivedListener((notification) => {
           const content = notification?.request?.content;
@@ -428,18 +483,7 @@ const AppNavigator = () => {
         // User tapped on push notification (background/closed app)
         responseListener = Notifications.addNotificationResponseReceivedListener((response) => {
           const data = response?.notification?.request?.content?.data;
-          if (data?.screen && navigationRef.current?.navigate) {
-            const isLeader = user?.role === 'leader';
-            if ((data.screen === 'JobOffer' || data.screen === 'GroupJobOffer') && isLeader) {
-              navigationRef.current.navigate('GroupJobOffer', {
-                groupId: data.groupId || data.params?.groupId || null,
-                jobData: data.params?.jobData || data.params?.job || { ...data, id: data.jobId || data.params?.job?.id },
-                workerCount: data.workersNeeded || data.params?.workerCount,
-              });
-            } else {
-              navigationRef.current.navigate(data.screen, data.params || data);
-            }
-          }
+          navigateFromNotificationData(data);
         });
       } catch (err) {
         console.warn('Push notification listeners setup error:', err.message);

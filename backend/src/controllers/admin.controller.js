@@ -461,6 +461,7 @@ const getPayments = async (req, res, next) => {
           farmer: { select: { id: true, name: true, phone: true } },
           worker: { select: { id: true, name: true, phone: true } },
           job: { select: { id: true, workType: true, payPerDay: true, farmAddress: true } },
+          refunds: { orderBy: { createdAt: 'desc' }, take: 3 },
         },
         orderBy: { createdAt: 'desc' },
         take,
@@ -485,6 +486,112 @@ const updatePayment = async (req, res, next) => {
       },
     });
     res.json({ payment });
+  } catch (err) { next(err); }
+};
+
+// ─── GET /api/admin/payment-orders ───
+const getPaymentOrders = async (req, res, next) => {
+  try {
+    const { status, search } = req.query;
+    const { take, skip, page } = getPagination(req.query);
+    const where = {};
+    if (status) where.status = status;
+    if (search) {
+      where.OR = [
+        { orderCode: { contains: search, mode: 'insensitive' } },
+        { utr: { contains: search, mode: 'insensitive' } },
+        { providerOrderId: { contains: search, mode: 'insensitive' } },
+        { farmer: { name: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [orders, total] = await Promise.all([
+      prisma.paymentOrder.findMany({
+        where,
+        include: {
+          farmer: { select: { id: true, name: true, phone: true } },
+          job: { select: { id: true, workType: true } },
+          booking: { select: { id: true, slot: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take,
+        skip,
+      }),
+      prisma.paymentOrder.count({ where }),
+    ]);
+
+    res.json({ orders, count: orders.length, total, page, pages: Math.ceil(total / take) });
+  } catch (err) { next(err); }
+};
+
+// ─── POST /api/admin/payment-orders/:id/sync ───
+const syncPaymentOrder = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const order = await prisma.paymentOrder.findUnique({ where: { id } });
+    if (!order) return res.status(404).json({ error: 'Payment order not found' });
+
+    if (['created', 'attempted'].includes(order.status) && new Date() > new Date(order.expiresAt)) {
+      const expired = await prisma.paymentOrder.update({
+        where: { id },
+        data: { status: 'expired' },
+      });
+      return res.json({ order: expired, synced: true, note: 'Marked expired after TTL' });
+    }
+
+    res.json({ order, synced: true });
+  } catch (err) { next(err); }
+};
+
+// ─── POST /api/admin/payments/:id/refund ───
+const refundPayment = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { amount, reason } = req.body || {};
+
+    const payment = await prisma.payment.findUnique({
+      where: { id },
+      include: { refunds: true },
+    });
+    if (!payment) return res.status(404).json({ error: 'Payment not found' });
+    if (payment.status !== PaymentStatus.COMPLETED) {
+      return res.status(400).json({ error: 'Only completed payments can be refunded' });
+    }
+
+    const alreadyRefunded = (payment.refunds || [])
+      .filter((r) => r.status === 'processed' || r.status === 'processing')
+      .reduce((sum, r) => sum + Number(r.amount || 0), 0);
+
+    const requestedAmount = amount !== undefined ? parseFloat(amount) : (Number(payment.amount) - alreadyRefunded);
+    if (isNaN(requestedAmount) || requestedAmount <= 0 || requestedAmount > Number(payment.amount) - alreadyRefunded + 0.01) {
+      return res.status(400).json({ error: 'Invalid refund amount' });
+    }
+
+    const { headlessGatewayProvider } = require('../services/payments');
+    const gatewayResp = await headlessGatewayProvider.issueRefund({ payment, amount: requestedAmount });
+
+    const [refund, updatedPayment] = await prisma.$transaction(async (tx) => {
+      const r = await tx.refund.create({
+        data: {
+          paymentId: payment.id,
+          amount: requestedAmount,
+          reason: reason || 'Admin-issued refund',
+          status: gatewayResp.status || 'processed',
+          providerRefundId: gatewayResp.providerRefundId || `DIN_RFD_${Date.now()}`,
+          processedAt: new Date(),
+        },
+      });
+      const totalAfter = alreadyRefunded + requestedAmount;
+      const p = totalAfter >= Number(payment.amount) - 0.01
+        ? await tx.payment.update({
+            where: { id: payment.id },
+            data: { status: 'refunded', notes: `${payment.notes || ''} [Refunded ₹${requestedAmount}]`.trim() },
+          })
+        : payment;
+      return [r, p];
+    });
+
+    res.json({ success: true, refund, payment: updatedPayment });
   } catch (err) { next(err); }
 };
 
@@ -1136,6 +1243,9 @@ module.exports = {
   updateJob:    _withCacheInvalidation(updateJob),
   getPayments,
   updatePayment: _withCacheInvalidation(updatePayment),
+  getPaymentOrders,
+  syncPaymentOrder,
+  refundPayment: _withCacheInvalidation(refundPayment),
   getAttendance,
   getRatings,
   getGroups,

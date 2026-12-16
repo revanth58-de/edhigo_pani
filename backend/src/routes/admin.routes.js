@@ -5,7 +5,7 @@ const {
   getStats, invalidateStats, getActivity,
   getUsers, getUserById, updateUser, deleteUser, suspendUser,
   getJobs, getJobById, updateJob,
-  getPayments, updatePayment,
+  getPayments, updatePayment, getPaymentOrders, syncPaymentOrder, refundPayment,
   getAttendance, getRatings, getGroups,
   getAuditLogs, getSettlements, settlePayment,
   getDisputes, updateDisputeStatus,
@@ -47,6 +47,9 @@ router.patch('/jobs/:id', SUPPORT_ADMIN, updateJob);
 
 router.get('/payments', FINANCE_ADMIN, getPayments);
 router.patch('/payments/:id', FINANCE_ADMIN, updatePayment);
+router.post('/payments/:id/refund', FINANCE_ADMIN, refundPayment);
+router.get('/payment-orders', FINANCE_ADMIN, getPaymentOrders);
+router.post('/payment-orders/:id/sync', FINANCE_ADMIN, syncPaymentOrder);
 
 router.get('/settlements', FINANCE_ADMIN, getSettlements);
 router.post('/settlements/:id/settle', FINANCE_ADMIN, settlePayment);

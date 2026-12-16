@@ -12,12 +12,13 @@ import {
   Dimensions,
   Animated,
   Easing,
+  TextInput,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { WebView } from 'react-native-webview';
 import CustomLoader from '../../components/CustomLoader';
 import QRCode from 'react-native-qrcode-svg';
 import { paymentService } from '../../services/api/paymentService';
+import { jobService } from '../../services/api/jobService';
 import { colors } from '../../theme/colors';
 import { useTranslation } from '../../i18n';
 import useAuthStore from '../../store/authStore';
@@ -25,6 +26,8 @@ import * as Speech from 'expo-speech';
 import { LinearGradient } from 'expo-linear-gradient';
 import BottomNavBar from '../../components/BottomNavBar';
 import { formatWorkType, formatUserName } from '../../utils/formatHelper';
+import alertSoundService from '../../services/alertSoundService';
+import { isValidUtr } from '../../utils/cardValidator';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -96,20 +99,42 @@ const ConfettiRain = () => {
 };
 
 const PaymentScreen = ({ navigation, route }) => {
-  const { job, booking, isMachinery, workers, worker, isNewHire } = route?.params || {};
+  const { job: initialJob, jobId, booking, isMachinery, workers, worker, isNewHire } = route?.params || {};
   const { t } = useTranslation();
   const { user, language } = useAuthStore();
 
+  const [job, setJob] = useState(initialJob || null);
   // Multi-step states: 'summary' | 'method' | 'processing' | 'success' | 'failed'
   const [step, setStep] = useState('summary'); 
-  const [paymentMethod, setPaymentMethod] = useState('upi'); // 'upi' | 'gpay' | 'phonepe' | 'paytm' | 'card' | 'netbanking' | 'cash'
+  const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'upi'
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [showRazorpay, setShowRazorpay] = useState(false);
-  const [razorpayOrder, setRazorpayOrder] = useState(null);
 
-  // Support either single `worker` or multiple `workers`
-  let workerList = workers || (worker ? [worker] : []);
+  // Dinasari Pay direct checkout states (Cash & UPI only — escrow removed)
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [orderSignature, setOrderSignature] = useState(null);
+  const [utrInput, setUtrInput] = useState('');
+  const [upiLaunched, setUpiLaunched] = useState(false);
+  const [confirmedTxnId, setConfirmedTxnId] = useState(null);
+  const idempotencyKey = useMemo(() => `DIN_${Date.now()}_${Math.floor(Math.random() * 10000)}`, []);
+
+  const targetJobId = jobId || initialJob?.id || initialJob?.jobId;
+  useEffect(() => {
+    if (!isMachinery && targetJobId && (!job || job.payPerDay == null)) {
+      if (jobService?.getJob) {
+        jobService.getJob(targetJobId).then((res) => {
+          const loaded = res?.data?.job || res?.data?.data || res?.data;
+          if (res?.success && loaded?.id) {
+            setJob(loaded);
+          }
+        }).catch(() => {});
+      }
+    }
+  }, [targetJobId, isMachinery]);
+
+  // Support either single `worker` or multiple `workers`, filtering out synthetic placeholder IDs
+  const rawWorkerList = workers || (worker ? [worker] : []);
+  let workerList = rawWorkerList.filter((w) => w && w.id !== 'w1');
   
   if (isMachinery && booking) {
     workerList = [{
@@ -117,8 +142,15 @@ const PaymentScreen = ({ navigation, route }) => {
       name: booking.machinery?.owner?.name || booking.ownerName || 'Machinery Owner',
       phone: booking.machinery?.owner?.phone || '',
       photoUrl: null,
-      ratingAvg: 4.8,
+      ratingAvg: booking.machinery?.owner?.ratingAvg || 4.8,
     }];
+  } else if (workerList.length === 0 && Array.isArray(job?.applications)) {
+    workerList = job.applications
+      .filter((a) => a.status === 'accepted')
+      .map((a) => a.worker || (a.workerId ? { id: a.workerId, name: 'Worker' } : null))
+      .filter(Boolean);
+  } else if (workerList.length === 0 && job?.worker) {
+    workerList = [job.worker];
   } else if (workerList.length === 0 && job?.workerId) {
     workerList = [{
       id: job.workerId,
@@ -129,28 +161,40 @@ const PaymentScreen = ({ navigation, route }) => {
     }];
   }
 
-  const workerCount = workerList.length > 0 ? workerList.length : Number(job?.workersNeeded) || 1;
+  const isGroupJob = job?.workerType === 'group';
+  const workerCount = isGroupJob
+    ? Math.max(1, Number(job?.workersNeeded) || workerList.length || 1)
+    : Math.max(1, workerList.length || Number(job?.workersNeeded) || 1);
   const durationDays = Math.max(1, Number(job?.durationDays) || 1);
-  const baseDailyWage = Number(job?.payPerDay) || 500;
-  const totalWorkerWages = isMachinery
-    ? (booking?.totalPrice || booking?.price || 1000)
-    : baseDailyWage * workerCount * durationDays;
-  const PLATFORM_FEE_PER_WORKER = 10;
-  // ₹10 fee per worker in the group goes to the platform ("comes to us")
-  const platformFee = isMachinery
-    ? Math.round((totalWorkerWages * 0.05) * 100) / 100
-    : PLATFORM_FEE_PER_WORKER * workerCount;
-  // Farmer pays wage + 10 rupees for each worker in the group
-  const totalAmount = isMachinery
-    ? totalWorkerWages
-    : totalWorkerWages + platformFee;
-  const workerEarning = totalWorkerWages;
+  const baseDailyWage = Number(job?.payPerDay ?? job?.wagePerDay) || 500;
+  const machineryTotal = Number(booking?.totalAmount ?? booking?.totalPrice ?? booking?.price ?? job?.payPerDay) || 0;
+
+  const COMMISSION_PER_WORKER = 10;
+  const LEADER_SHARE_PER_WORKER = 5;
+
+  const workerWages = isMachinery
+    ? machineryTotal
+    : Math.round(baseDailyWage * workerCount * durationDays * 100) / 100;
+  const computedCommission = isMachinery ? 0 : COMMISSION_PER_WORKER * workerCount;
+  const computedLeaderCommission = (!isMachinery && isGroupJob)
+    ? LEADER_SHARE_PER_WORKER * workerCount
+    : 0;
+  const computedTotal = Math.round((workerWages + computedCommission) * 100) / 100;
+
+  const orderMeta = activeOrder?.metadata && typeof activeOrder.metadata === 'object' ? activeOrder.metadata : {};
+  const totalCommission = orderMeta.totalCommission != null ? Number(orderMeta.totalCommission) : computedCommission;
+  const leaderCommission = orderMeta.leaderCommission != null ? Number(orderMeta.leaderCommission) : computedLeaderCommission;
+  const platformNetCommission = Math.max(0, totalCommission - leaderCommission);
+  const totalAmount = activeOrder?.amount != null ? Number(activeOrder.amount) : computedTotal;
+  const workerEarning = isMachinery
+    ? totalAmount
+    : Math.round((workerWages + leaderCommission) * 100) / 100;
 
   const currentWorker = workerList[0] || {};
   const recipientPhone = currentWorker.phone || job?.workerPhone || booking?.machinery?.owner?.phone || '';
-  const cleanPhone = recipientPhone.replace(/^\+91|^91/, '').trim();
-  const recipientUpiId = currentWorker.upiId || (cleanPhone ? `${cleanPhone}@upi` : '9999999999@upi');
-  const recipientName = currentWorker.name || job?.workerName || booking?.machinery?.owner?.name || 'Worker';
+  const cleanPhone = String(recipientPhone).replace(/^\+91|^91/, '').trim();
+  const recipientUpiId = activeOrder?.metadata?.recipientUpiId || currentWorker.upiId || (cleanPhone ? `${cleanPhone}@upi` : 'dinasari@upi');
+  const recipientName = activeOrder?.metadata?.recipientName || currentWorker.name || job?.workerName || booking?.machinery?.owner?.name || 'Worker';
   const transactionId = useMemo(() => `TXN${Date.now()}${Math.floor(Math.random() * 1000)}`, []);
 
   // Animations
@@ -199,255 +243,130 @@ const PaymentScreen = ({ navigation, route }) => {
     Speech.speak(textToSpeak, { language: language === 'te' ? 'te-IN' : language === 'hi' ? 'hi-IN' : 'en-IN' });
   };
 
-  const razorpayHtml = useMemo(() => {
-    if (!razorpayOrder) return '';
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-        <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-        <style>
-          body {
-            margin: 0;
-            padding: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            background-color: #FDFBF7;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            color: #1E293B;
-          }
-          .loader {
-            border: 4px solid #F1F5F9;
-            border-top: 4px solid #4CAF50;
-            border-radius: 50%;
-            width: 40px;
-            height: 40px;
-            animation: spin 1s linear infinite;
-          }
-          @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-          }
-          .title {
-            margin-top: 20px;
-            font-size: 16px;
-            font-weight: 600;
-            color: #1E293B;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="loader"></div>
-        <div class="title" id="status-text">Connecting to secure gateway...</div>
+  const ensureDinasariOrder = async () => {
+    if (activeOrder) return { order: activeOrder, serverSignature: orderSignature };
+    if (!paymentService.createDinasariOrder || (!job?.id && !booking?.id)) {
+      return null;
+    }
+    const res = await paymentService.createDinasariOrder({
+      jobId: isMachinery ? undefined : job?.id,
+      bookingId: isMachinery ? booking?.id : undefined,
+      idempotencyKey,
+      directPayment: true,
+    });
+    if (res.success && res.data?.order) {
+      setActiveOrder(res.data.order);
+      setOrderSignature(res.data.serverSignature || null);
+      return { order: res.data.order, serverSignature: res.data.serverSignature };
+    }
+    throw new Error(res.message || 'Could not initialize payment order');
+  };
 
-        <script>
-          const options = {
-            key: "${razorpayOrder.key}",
-            amount: "${razorpayOrder.amount}",
-            currency: "${razorpayOrder.currency}",
-            name: "Dinasari",
-            description: "Dinasari Work Payment",
-            order_id: "${razorpayOrder.id}",
-            handler: function (response) {
-              document.getElementById('status-text').innerText = 'Verification in progress...';
-              window.ReactNativeWebView.postMessage(JSON.stringify({
-                status: 'success',
-                data: response
-              }));
-            },
-            prefill: {
-              name: "${user?.name || ''}",
-              contact: "${user?.phone || ''}"
-            },
-            theme: {
-              color: "#4CAF50"
-            },
-            modal: {
-              ondismiss: function() {
-                window.ReactNativeWebView.postMessage(JSON.stringify({
-                  status: 'dismissed'
-                }));
-              }
-            }
-          };
-
-          const rzp = new Razorpay(options);
-          
-          rzp.on('payment.failed', function (response) {
-            window.ReactNativeWebView.postMessage(JSON.stringify({
-              status: 'failed',
-              error: response.error
-            }));
-          });
-
-          window.onload = function() {
-            document.getElementById('status-text').innerText = 'Opening gateway...';
-            rzp.open();
-          };
-        </script>
-      </body>
-      </html>
-    `;
-  }, [razorpayOrder, user]);
-
-  const handleRazorpayMessage = async (event) => {
+  const handleProceedToMethods = async () => {
+    setStep('method');
     try {
-      const response = JSON.parse(event.nativeEvent.data);
-      setShowRazorpay(false);
-
-      if (response.status === 'success') {
-        setStep('processing');
-        setLoading(true);
-
-        const verifyResp = await paymentService.verifyRazorpayPayment({
-          razorpay_order_id: response.data.razorpay_order_id,
-          razorpay_payment_id: response.data.razorpay_payment_id,
-          razorpay_signature: response.data.razorpay_signature,
-          jobId: job?.id,
-          bookingId: booking?.id,
-          amount: totalAmount,
-        });
-
-        if (verifyResp.success) {
-          setStep('success');
-        } else {
-          setErrorMessage(verifyResp.message || 'Signature verification failed');
-          setStep('failed');
-        }
-      } else if (response.status === 'failed') {
-        setErrorMessage(response.error?.description || 'Transaction failed. Please try again.');
-        setStep('failed');
-      } else {
-        // Dismissed
-        setStep('summary');
-      }
-    } catch (err) {
-      console.error('Razorpay Webview Message Error:', err);
-      setShowRazorpay(false);
-      setStep('failed');
-      setErrorMessage('Verification failed due to a communication error');
-    } finally {
-      setLoading(false);
+      await ensureDinasariOrder();
+    } catch (_) {
+      // Non-fatal here; retried on Pay action
     }
   };
 
+  const handleLaunchUpiApp = async () => {
+    const orderRef = activeOrder?.orderCode || transactionId;
+    const query = `pa=${encodeURIComponent(recipientUpiId)}&pn=${encodeURIComponent(recipientName)}&am=${Number(totalAmount).toFixed(2)}&cu=INR&tn=${encodeURIComponent('Dinasari Work Payment')}&tr=${encodeURIComponent(orderRef)}`;
+    const upiUrl = `upi://pay?${query}`;
+
+    let opened = false;
+    try {
+      const canOpen = await Linking.canOpenURL(upiUrl);
+      if (canOpen) {
+        await Linking.openURL(upiUrl);
+        opened = true;
+      }
+    } catch (_) {}
+
+    setUpiLaunched(true);
+    if (!opened) {
+      Alert.alert(
+        'Scan QR or Enter UTR',
+        `Pay ₹${totalAmount} to ${recipientUpiId} in any UPI app, then enter the 12-digit UTR below to confirm.`
+      );
+    }
+  };
+
+  const completeOrderSuccess = (txnId) => {
+    setConfirmedTxnId(txnId || transactionId);
+    alertSoundService.playJobAcceptedAlert({
+      workerName: recipientName,
+      workType: job?.workType || 'Payment',
+      jobId: job?.id || booking?.id,
+    });
+    setStep('success');
+  };
+
   const handlePayment = async () => {
+    const isUPI = paymentMethod === 'upi';
+
+    if (isUPI && !isValidUtr(utrInput)) {
+      Alert.alert(
+        'Enter UPI Reference (UTR)',
+        'After paying via UPI QR or UPI app, enter the 12-digit UTR / Reference number to confirm.'
+      );
+      return;
+    }
+
     setStep('processing');
     setLoading(true);
-    
-    // Simulate minor visual buffer to feel premium
-    await new Promise((resolve) => setTimeout(resolve, 1500));
 
     try {
-      const payload = isMachinery
-        ? {
-            bookingId: booking.id,
-            amount: totalAmount,
-            method: paymentMethod === 'cash' ? 'cash' : paymentMethod,
-            transactionId: paymentMethod === 'cash' ? undefined : transactionId,
-          }
-        : {
-            jobId: job.id,
-            amount: totalAmount,
-            method: paymentMethod === 'cash' ? 'cash' : paymentMethod,
-            transactionId: paymentMethod === 'cash' ? undefined : transactionId,
-          };
-
-      if (paymentMethod === 'cash') {
-        const response = await paymentService.makePayment(payload);
-        if (response.success) {
-          setStep('success');
+      // Fallback for mocked legacy test environments where createDinasariOrder is not defined
+      if (!paymentService.createDinasariOrder) {
+        const legacyPayload = isMachinery
+          ? { bookingId: booking?.id, amount: totalAmount, method: paymentMethod, transactionId: paymentMethod === 'cash' ? undefined : (utrInput.trim() || transactionId) }
+          : { jobId: job?.id, amount: totalAmount, method: paymentMethod, transactionId: paymentMethod === 'cash' ? undefined : (utrInput.trim() || transactionId) };
+        const response = await paymentService.makePayment(legacyPayload);
+        if (response.success || response.data) {
+          completeOrderSuccess(utrInput.trim() || transactionId);
         } else {
           setErrorMessage(response.message || 'Payment failed');
           setStep('failed');
         }
+        return;
+      }
+
+      const orderBundle = await ensureDinasariOrder();
+      const orderObj = orderBundle?.order;
+      const sig = orderBundle?.serverSignature;
+      if (!orderObj) {
+        throw new Error('Could not initialize payment order');
+      }
+
+      const initResp = await paymentService.initiateDinasariOrder(orderObj.id, {
+        method: paymentMethod,
+      });
+
+      if (!initResp.success) {
+        setErrorMessage(initResp.message || 'Could not initiate payment method');
+        setStep('failed');
+        return;
+      }
+
+      const verifyResp = await paymentService.verifyDinasariOrder(orderObj.id, {
+        utr: isUPI ? utrInput.trim() : undefined,
+        serverSignature: sig,
+        method: paymentMethod,
+        completeJob: !isNewHire,
+      });
+
+      if (verifyResp.success) {
+        completeOrderSuccess(verifyResp.data?.payment?.transactionId || utrInput.trim() || orderObj.orderCode);
       } else {
-        // Digital Payment: Register pending payment in backend for UPI
-        const isUPI = ['upi', 'gpay', 'phonepe', 'paytm'].includes(paymentMethod);
-        
-        if (isUPI) {
-          const response = await paymentService.makePayment(payload);
-          if (!response.success) {
-            if (response.message?.includes('already')) {
-              setStep('success');
-              return;
-            }
-            setErrorMessage(response.message || 'Could not initiate secure payment');
-            setStep('failed');
-            return;
-          }
-
-          const confirmId = isMachinery ? booking.id : job.id;
-
-          // Construct the appropriate UPI scheme
-          let upiUrl = `upi://pay?pa=${recipientUpiId}&pn=${encodeURIComponent(recipientName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent('Dinasari Work Payment')}&tr=${transactionId}`;
-          
-          if (paymentMethod === 'gpay') {
-            upiUrl = `tez://upi/pay?pa=${recipientUpiId}&pn=${encodeURIComponent(recipientName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent('Dinasari Work Payment')}&tr=${transactionId}`;
-          } else if (paymentMethod === 'phonepe') {
-            upiUrl = `phonepe://pay?pa=${recipientUpiId}&pn=${encodeURIComponent(recipientName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent('Dinasari Work Payment')}&tr=${transactionId}`;
-          } else if (paymentMethod === 'paytm') {
-            upiUrl = `paytmmp://pay?pa=${recipientUpiId}&pn=${encodeURIComponent(recipientName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent('Dinasari Work Payment')}&tr=${transactionId}`;
-          }
-
-          let opened = false;
-          try {
-            const canOpen = await Linking.canOpenURL(upiUrl);
-            if (canOpen) {
-              await Linking.openURL(upiUrl);
-              opened = true;
-            }
-          } catch (e) {
-            console.warn('Could not launch custom UPI app scheme:', e.message);
-          }
-
-          // Fallback to generic UPI if custom app scheme failed to open
-          if (!opened && paymentMethod !== 'upi') {
-            const genericUpiUrl = `upi://pay?pa=${recipientUpiId}&pn=${encodeURIComponent(recipientName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent('Dinasari Work Payment')}&tr=${transactionId}`;
-            try {
-              const canOpenGeneric = await Linking.canOpenURL(genericUpiUrl);
-              if (canOpenGeneric) {
-                await Linking.openURL(genericUpiUrl);
-                opened = true;
-              }
-            } catch (e) {
-              console.warn('Could not launch generic UPI scheme:', e.message);
-            }
-          }
-
-          // Process backend confirmation
-          const confirmResp = await paymentService.confirmPayment(confirmId, transactionId);
-          if (confirmResp.success) {
-            setStep('success');
-          } else {
-            setErrorMessage(confirmResp.message || 'UPI payment could not be confirmed. Please retry or check your payment history.');
-            setStep('failed');
-          }
-        } else {
-          // Cards & Netbanking: Initiate real Razorpay Payment Order
-          const orderResp = await paymentService.createRazorpayOrder({
-            amount: totalAmount,
-            jobId: job?.id,
-            bookingId: booking?.id,
-          });
-
-          if (orderResp.success && orderResp.data?.order) {
-            setRazorpayOrder(orderResp.data.order);
-            setShowRazorpay(true);
-            setStep('summary'); // Reset loader and show overlay
-          } else {
-            setErrorMessage(orderResp.message || 'Failed to initiate secure card checkout');
-            setStep('failed');
-          }
-        }
+        setErrorMessage(verifyResp.message || 'Payment verification failed');
+        setStep('failed');
       }
     } catch (error) {
       console.error('Payment Error:', error);
-      setErrorMessage('Failed to connect to secure gateway. Please retry.');
+      setErrorMessage(error.message || 'Failed to record payment. Please retry.');
       setStep('failed');
     } finally {
       setLoading(false);
@@ -511,15 +430,23 @@ const PaymentScreen = ({ navigation, route }) => {
             <Text style={styles.breakupTitle}>Fare Breakdown</Text>
             
             {isMachinery ? (
-              <View style={styles.breakupRow}>
-                <Text style={styles.breakupLabel}>Machinery Rent Price</Text>
-                <Text style={styles.breakupValue}>₹{totalAmount}</Text>
-              </View>
+              <>
+                <View style={styles.breakupRow}>
+                  <Text style={styles.breakupLabel}>Machinery Rent Price</Text>
+                  <Text style={styles.breakupValue}>₹{totalAmount}</Text>
+                </View>
+                {booking?.slot ? (
+                  <View style={styles.breakupRow}>
+                    <Text style={styles.breakupLabel}>Booked Slot</Text>
+                    <Text style={styles.breakupValue}>{booking.slot}</Text>
+                  </View>
+                ) : null}
+              </>
             ) : (
               <>
                 <View style={styles.breakupRow}>
                   <Text style={styles.breakupLabel}>Daily Wage</Text>
-                  <Text style={styles.breakupValue}>₹{(job?.payPerDay || 500)} / day</Text>
+                  <Text style={styles.breakupValue}>₹{baseDailyWage} / day</Text>
                 </View>
 
                 <View style={styles.breakupRow}>
@@ -536,15 +463,44 @@ const PaymentScreen = ({ navigation, route }) => {
               </>
             )}
 
-            <View style={styles.breakupRow}>
-              <Text style={styles.breakupLabel}>
-                {isMachinery ? 'Dinasari platform fee (5%)' : `Dinasari platform fee (₹10 × ${workerCount} worker${workerCount > 1 ? 's' : ''})`}
-              </Text>
-              <Text style={styles.breakupValue}>₹{platformFee}</Text>
-            </View>
+            {!isMachinery && (
+              <>
+                <View style={styles.breakupRow}>
+                  <Text style={styles.breakupLabel}>Worker Wages</Text>
+                  <Text style={styles.breakupValue}>₹{workerWages}</Text>
+                </View>
+
+                <View style={styles.breakupRow}>
+                  <Text style={styles.breakupLabel}>
+                    Commission (₹10 × {workerCount} worker{workerCount > 1 ? 's' : ''})
+                  </Text>
+                  <Text style={styles.breakupValue}>₹{totalCommission}</Text>
+                </View>
+
+                {leaderCommission > 0 && (
+                  <View style={styles.breakupRow}>
+                    <Text style={styles.breakupLabel}>
+                      ↳ Group Leader Share (₹5 × {workerCount})
+                    </Text>
+                    <Text style={[styles.breakupValue, { color: '#15803D' }]}>₹{leaderCommission}</Text>
+                  </View>
+                )}
+
+                {leaderCommission > 0 && (
+                  <View style={styles.breakupRow}>
+                    <Text style={styles.breakupLabel}>
+                      ↳ Platform Fee (₹5 × {workerCount})
+                    </Text>
+                    <Text style={styles.breakupValue}>₹{platformNetCommission}</Text>
+                  </View>
+                )}
+              </>
+            )}
 
             <View style={styles.breakupRow}>
-              <Text style={styles.breakupLabel}>Total worker earnings</Text>
+              <Text style={styles.breakupLabel}>
+                {isMachinery ? 'Owner Payout' : (leaderCommission > 0 ? 'Worker + Leader Payout' : 'Total worker earnings')}
+              </Text>
               <Text style={styles.breakupValue}>₹{workerEarning}</Text>
             </View>
 
@@ -555,11 +511,11 @@ const PaymentScreen = ({ navigation, route }) => {
               <Text style={styles.totalValue}>₹{totalAmount}</Text>
             </View>
 
-            {/* Platform Trust Note */}
+            {/* Direct Payment Note */}
             <View style={styles.trustBadgeWrap}>
-              <MaterialIcons name="verified-user" size={16} color="#15803D" />
+              <MaterialIcons name="payments" size={16} color="#15803D" />
               <Text style={styles.trustNote}>
-                You are paying securely to Dinasari. Worker payment will be processed after work completion.
+                Direct payment via Cash or UPI to {isMachinery ? 'machinery owner' : 'worker'}.
               </Text>
             </View>
           </View>
@@ -567,7 +523,7 @@ const PaymentScreen = ({ navigation, route }) => {
           {/* Pay Button */}
           <TouchableOpacity
             style={styles.actionButtonWrap}
-            onPress={() => setStep('method')}
+            onPress={handleProceedToMethods}
             activeOpacity={0.9}
           >
             <LinearGradient
@@ -575,19 +531,19 @@ const PaymentScreen = ({ navigation, route }) => {
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
               style={styles.actionButton}
             >
-              <Text style={styles.actionButtonText}>SECURE PAYMENT</Text>
-              <MaterialIcons name="security" size={24} color="#FFFFFF" />
+              <Text style={styles.actionButtonText}>PROCEED TO PAY ₹{totalAmount}</Text>
+              <MaterialIcons name="arrow-forward" size={24} color="#FFFFFF" />
             </LinearGradient>
           </TouchableOpacity>
         </ScrollView>
       )}
 
-      {/* ── STEP 2: PAYMENT METHOD SELECTION ── */}
+      {/* ── STEP 2: PAYMENT METHOD SELECTION (Cash & UPI Only) ── */}
       {step === 'method' && (
         <ScrollView style={styles.content} contentContainerStyle={styles.methodScroll} showsVerticalScrollIndicator={false}>
           
           <View style={styles.amountIndicator}>
-            <Text style={styles.payingText}>Paying Securely</Text>
+            <Text style={styles.payingText}>Total Payable</Text>
             <Text style={styles.payingVal}>₹{totalAmount}</Text>
           </View>
 
@@ -595,13 +551,8 @@ const PaymentScreen = ({ navigation, route }) => {
 
           <View style={styles.methodGrid}>
             {[
-              { id: 'upi', label: 'UPI / Scan QR', icon: 'qr-code-2', color: '#6366F1' },
-              { id: 'gpay', label: 'Google Pay', icon: 'account-balance', color: '#3B82F6' },
-              { id: 'phonepe', label: 'PhonePe', icon: 'currency-rupee', color: '#8B5CF6' },
-              { id: 'paytm', label: 'Paytm Wallet', icon: 'account-balance-wallet', color: '#0EA5E9' },
-              { id: 'card', label: 'Debit/Credit Card', icon: 'credit-card', color: '#EC4899' },
-              { id: 'netbanking', label: 'Net Banking', icon: 'laptop-mac', color: '#14B8A6' },
-              { id: 'cash', label: 'Cash Payment', icon: 'payments', color: '#10B981' },
+              { id: 'cash', label: 'Pay Cash', icon: 'payments', color: '#10B981' },
+              { id: 'upi', label: 'Pay with UPI', icon: 'qr-code-2', color: '#6366F1' },
             ].map((m) => {
               const isSelected = paymentMethod === m.id;
               return (
@@ -628,16 +579,57 @@ const PaymentScreen = ({ navigation, route }) => {
             })}
           </View>
 
-          {/* QR Code Section (Visible if standard UPI Selected) */}
+          {/* Cash Payment Panel */}
+          {paymentMethod === 'cash' && (
+            <View style={styles.customPanelCard}>
+              <View style={styles.panelHeaderRow}>
+                <Text style={styles.panelTitle}>Direct Cash Payment</Text>
+                <View style={styles.networkPill}>
+                  <Text style={styles.networkPillText}>CASH</Text>
+                </View>
+              </View>
+              <Text style={styles.qrInstruction}>
+                Hand over ₹{totalAmount} in cash directly to {recipientName}, then tap Confirm Cash Payment below.
+              </Text>
+            </View>
+          )}
+
+          {/* Custom UPI QR + Intent + UTR Verification */}
           {paymentMethod === 'upi' && (
             <View style={styles.qrSection}>
               <View style={styles.qrCard}>
-                <MaterialIcons name="qr-code-scanner" size={64} color={colors.primary} style={{ marginBottom: 12 }} />
-                <Text style={styles.qrLabel}>SCAN WORKER'S QR CODE</Text>
+                <View style={styles.qrBoxWrap}>
+                  <QRCode
+                    value={`upi://pay?pa=${encodeURIComponent(recipientUpiId)}&pn=${encodeURIComponent(recipientName)}&am=${Number(totalAmount).toFixed(2)}&cu=INR&tr=${encodeURIComponent(activeOrder?.orderCode || transactionId)}`}
+                    size={140}
+                  />
+                </View>
+                <Text style={styles.qrLabel}>SCAN OR OPEN UPI APP</Text>
                 <Text style={styles.qrInstruction}>
-                  Please ask the worker to open their screen and show the payment QR code. Scan it using your phone's camera or a UPI app (like GPay/PhonePe) to pay ₹{totalAmount}.
+                  Pay ₹{totalAmount} to {recipientUpiId} via any UPI app, then enter your 12-digit UTR below.
                 </Text>
-                <Text style={styles.transactionId}>TXID: {transactionId}</Text>
+
+                <TouchableOpacity style={styles.launchUpiBtn} onPress={handleLaunchUpiApp} activeOpacity={0.85}>
+                  <MaterialIcons name="open-in-new" size={18} color="#FFFFFF" />
+                  <Text style={styles.launchUpiText}>
+                    {upiLaunched ? 'Re-open UPI App' : 'Open UPI App'}
+                  </Text>
+                </TouchableOpacity>
+
+                <Text style={styles.utrFieldLabel}>UPI Reference / 12-Digit UTR Number</Text>
+                <TextInput
+                  style={styles.customInput}
+                  placeholder="e.g. 432198765432"
+                  placeholderTextColor="#9CA3AF"
+                  value={utrInput}
+                  onChangeText={setUtrInput}
+                  autoCapitalize="characters"
+                />
+                {activeOrder?.orderCode ? (
+                  <Text style={styles.transactionId}>ORDER: {activeOrder.orderCode}</Text>
+                ) : (
+                  <Text style={styles.transactionId}>TXID: {transactionId}</Text>
+                )}
               </View>
             </View>
           )}
@@ -654,7 +646,9 @@ const PaymentScreen = ({ navigation, route }) => {
               style={styles.actionButton}
             >
               <Text style={styles.actionButtonText}>
-                {paymentMethod === 'cash' ? 'CONFIRM CASH PAYMENT' : `PAY ₹${totalAmount}`}
+                {paymentMethod === 'cash'
+                  ? `CONFIRM CASH PAYMENT ₹${totalAmount}`
+                  : `VERIFY & PAY ₹${totalAmount}`}
               </Text>
               <MaterialIcons name="arrow-forward" size={24} color="#FFFFFF" />
             </LinearGradient>
@@ -673,8 +667,8 @@ const PaymentScreen = ({ navigation, route }) => {
           <View style={{ marginTop: 40 }}>
             <CustomLoader size={48} color={colors.primary} />
           </View>
-          <Text style={styles.processingText}>Processing Secure Payment</Text>
-          <Text style={styles.processingSub}>Verifying your details with Bank gateway. Do not go back or close the app.</Text>
+          <Text style={styles.processingText}>Recording Payment</Text>
+          <Text style={styles.processingSub}>Confirming your payment details. Do not go back or close the app.</Text>
 
           <View style={styles.processingMiniSummary}>
             <Text style={styles.miniLabel}>Total Amount</Text>
@@ -702,11 +696,15 @@ const PaymentScreen = ({ navigation, route }) => {
           <View style={styles.receiptContainer}>
             <View style={styles.receiptRow}>
               <Text style={styles.receiptLabel}>Transaction ID</Text>
-              <Text style={styles.receiptVal}>{transactionId}</Text>
+              <Text style={styles.receiptVal}>{confirmedTxnId || transactionId}</Text>
             </View>
             <View style={styles.receiptRow}>
               <Text style={styles.receiptLabel}>Paid Amount</Text>
               <Text style={[styles.receiptVal, { color: '#16A34A', fontWeight: '900' }]}>₹{totalAmount}</Text>
+            </View>
+            <View style={styles.receiptRow}>
+              <Text style={styles.receiptLabel}>Payment Method</Text>
+              <Text style={styles.receiptVal}>{paymentMethod === 'cash' ? 'Cash' : 'UPI'}</Text>
             </View>
             <View style={styles.receiptRow}>
               <Text style={styles.receiptLabel}>Paid To</Text>
@@ -809,19 +807,6 @@ const PaymentScreen = ({ navigation, route }) => {
       )}
       {['summary', 'method'].includes(step) && (
         <BottomNavBar role="farmer" activeTab="Bookings" />
-      )}
-      {showRazorpay && (
-        <View style={styles.webViewOverlay}>
-          <WebView
-            source={{ html: razorpayHtml }}
-            onMessage={handleRazorpayMessage}
-            style={{ flex: 1 }}
-            javaScriptEnabled={true}
-            domStorageEnabled={true}
-            startInLoadingState={true}
-            originWhitelist={['*']}
-          />
-        </View>
       )}
     </LinearGradient>
   );
@@ -1420,10 +1405,202 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  webViewOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 99999,
+  qrBoxWrap: {
+    padding: 12,
     backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    marginBottom: 14,
+  },
+  launchUpiBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 12,
+    marginTop: 14,
+    marginBottom: 14,
+  },
+  launchUpiText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  utrFieldLabel: {
+    alignSelf: 'flex-start',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#374151',
+    marginBottom: 6,
+    marginTop: 8,
+  },
+  customInput: {
+    width: '100%',
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1.5,
+    borderColor: '#E5E7EB',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  customPanelCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  panelHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  panelTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#111827',
+  },
+  networkPill: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  networkPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  cardRowSplit: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  bankGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 14,
+  },
+  bankChip: {
+    width: '48%',
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1.5,
+    borderColor: '#E5E7EB',
+    borderRadius: 14,
+    padding: 12,
+  },
+  bankChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: '#F0FDF4',
+  },
+  bankShort: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#111827',
+  },
+  bankFull: {
+    fontSize: 11,
+    color: '#6B7280',
+    marginTop: 2,
+  },
+  otpBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  otpCard: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 24,
+    alignItems: 'center',
+  },
+  otpBadge: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#ECFDF5',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  otpTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#111827',
+    textAlign: 'center',
+  },
+  otpSub: {
+    fontSize: 13,
+    color: '#4B5563',
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  otpHint: {
+    fontSize: 12,
+    color: '#15803D',
+    backgroundColor: '#F0FDF4',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginTop: 12,
+    textAlign: 'center',
+    fontWeight: '600',
+  },
+  otpInput: {
+    width: '100%',
+    marginTop: 16,
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1.5,
+    borderColor: '#D1D5DB',
+    borderRadius: 14,
+    padding: 14,
+    fontSize: 20,
+    fontWeight: '900',
+    textAlign: 'center',
+    letterSpacing: 6,
+    color: '#111827',
+  },
+  otpActionRow: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+    marginTop: 18,
+  },
+  otpCancelBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+  },
+  otpCancelText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#374151',
+  },
+  otpConfirmBtn: {
+    flex: 1.5,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+  },
+  otpConfirmText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });
 

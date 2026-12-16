@@ -127,7 +127,7 @@ const WorkInProgressScreen = ({ navigation, route }) => {
   const durationDays = Math.max(1, Number(job?.durationDays) || 1);
 
   const totalCost = isMachinery 
-    ? (booking?.totalPrice || booking?.price || 0)
+    ? (booking?.totalAmount ?? booking?.totalPrice ?? booking?.price ?? 0)
     : (job?.payPerDay || 500) * activeWorkerCount * durationDays;
 
   return (

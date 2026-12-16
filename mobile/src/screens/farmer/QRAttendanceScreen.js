@@ -175,14 +175,14 @@ const QRAttendanceScreen = ({ navigation, route }) => {
         job: currentJob, 
         booking: currentBooking, 
         isMachinery, 
-        workers: checkedWorkers.length > 0 ? checkedWorkers : [{ id: 'w1', name: 'Assigned Workers' }] 
+        workers: checkedWorkers 
       });
     } else {
       navigation.replace('Payment', { 
         job: currentJob, 
         booking: currentBooking, 
         isMachinery, 
-        workers: checkedWorkers.length > 0 ? checkedWorkers : [{ id: 'w1', name: 'Assigned Workers' }] 
+        workers: checkedWorkers 
       });
     }
   };

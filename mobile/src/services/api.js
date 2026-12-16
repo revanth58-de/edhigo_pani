@@ -267,6 +267,15 @@ export const paymentAPI = {
     verifyRazorpayPayment: (data) => apiClient.post('/payments/razorpay/verify', data),
 };
 
+// ─── Dinasari Pay API (Custom In-App Checkout) ───
+export const payAPI = {
+    getBanks: () => apiClient.get('/pay/banks'),
+    createOrder: (data) => apiClient.post('/pay/orders', data),
+    initiateOrder: (orderId, data) => apiClient.post(`/pay/orders/${orderId}/initiate`, data),
+    verifyOrder: (orderId, data) => apiClient.post(`/pay/orders/${orderId}/verify`, data),
+    getOrderStatus: (orderId) => apiClient.get(`/pay/orders/${orderId}/status`),
+};
+
 
 // ─── Rating API ───
 export const ratingAPI = {

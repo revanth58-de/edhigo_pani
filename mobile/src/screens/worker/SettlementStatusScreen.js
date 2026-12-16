@@ -33,9 +33,9 @@ const SettlementStatusScreen = ({ navigation, route }) => {
   const { payment } = route?.params || {};
 
   const isSettled = payment?.settlementStatus?.toLowerCase() === 'settled';
-  const grossAmount = payment?.amount || 500;
-  const commission = payment?.commissionAmount || (grossAmount * 0.05);
-  const netEarnings = payment?.workerAmount || (grossAmount - commission);
+  const grossAmount = payment?.amount ?? 500;
+  const commission = payment?.commissionAmount != null ? payment.commissionAmount : 0;
+  const netEarnings = payment?.workerAmount != null ? payment.workerAmount : Math.max(0, grossAmount - commission);
 
   return (
     <LinearGradient

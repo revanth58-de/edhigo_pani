@@ -433,4 +433,56 @@ describe('Push Notification & Real-Time Job Alert Flows', () => {
     expect(mockSendOTPSms).not.toHaveBeenCalled();
     expect(mockSendOTPWhatsapp).not.toHaveBeenCalled();
   });
+
+  test('9. matchWorkers includes offline workers (app closed) and notifyWorkersNewJob sends high-priority default-channel push', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ matchingRadius: 10 });
+    mockPrisma.user.findMany.mockResolvedValue([
+      {
+        id: 'w-closed',
+        name: 'Closed App Worker',
+        pushToken: 'ExponentPushToken[closed-worker]',
+        skills: JSON.stringify(['harvesting']),
+        location: { latitude: 17.39, longitude: 78.49 },
+        status: 'offline',
+        ratingAvg: 4.7,
+      },
+    ]);
+
+    const matched = await matchWorkers({
+      farmerId: 'f-1',
+      workType: 'Harvesting',
+      workerType: 'individual',
+      workersNeeded: 1,
+      farmLatitude: 17.385,
+      farmLongitude: 78.4867,
+    });
+
+    expect(mockPrisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: expect.arrayContaining(['available', 'online', 'offline']) },
+        }),
+      })
+    );
+    expect(matched).toHaveLength(1);
+
+    await notifyWorkersNewJob(matched, {
+      id: 'job-closed-1',
+      workType: 'Harvesting',
+      workerType: 'individual',
+      workersNeeded: 1,
+      payPerDay: 500,
+    });
+
+    expect(mockExpoSend).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          to: 'ExponentPushToken[closed-worker]',
+          priority: 'high',
+          channelId: 'default',
+          sound: 'default',
+        }),
+      ])
+    );
+  });
 });

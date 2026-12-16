@@ -227,7 +227,7 @@ const EarningsDashboard = ({ navigation }) => {
                       </Text>
                     </View>
                     <View style={styles.paymentAmountCol}>
-                      <Text style={styles.paymentAmount}>{formatINR(p.workerAmount || p.amount)}</Text>
+                      <Text style={styles.paymentAmount}>{formatINR(p.workerAmount != null ? p.workerAmount : p.amount)}</Text>
                       <View style={[styles.statusBadge, isSettled ? styles.statusBadgeSettled : styles.statusBadgePending]}>
                         <Text style={[styles.statusText, isSettled ? styles.statusTextSettled : styles.statusTextPending]}>
                           {isSettled ? 'Settled' : 'Pending'}

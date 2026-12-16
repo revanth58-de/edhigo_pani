@@ -309,9 +309,9 @@ const LeaderHomeScreen = ({ navigation, route }) => {
         {/* Group Wallet Section */}
         {(() => {
           const completedPayments = payments.filter(p => p.workerId === user?.id && p.status === 'completed');
-          const totalEarned = completedPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+          const totalEarned = completedPayments.reduce((sum, p) => sum + (p.workerAmount != null ? p.workerAmount : (p.amount || 0)), 0);
           const pendingPayments = payments.filter(p => p.workerId === user?.id && p.status === 'pending');
-          const pendingEarned = pendingPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+          const pendingEarned = pendingPayments.reduce((sum, p) => sum + (p.workerAmount != null ? p.workerAmount : (p.amount || 0)), 0);
 
           return (
             <View style={styles.walletSection}>
@@ -358,7 +358,7 @@ const LeaderHomeScreen = ({ navigation, route }) => {
                             <Text style={styles.txWorkType}>{p.job?.workType ? p.job.workType.toUpperCase() : 'FARM WORK'}</Text>
                           </View>
                           <View style={styles.txRight}>
-                            <Text style={styles.txAmount}>₹{p.amount}</Text>
+                            <Text style={styles.txAmount}>₹{p.workerAmount != null ? p.workerAmount : p.amount}</Text>
                             <Text style={[styles.txStatus, { color: p.status === 'completed' ? "#10B981" : "#D97706" }]}>
                               {p.status === 'completed' ? 'Paid' : 'Pending'}
                             </Text>

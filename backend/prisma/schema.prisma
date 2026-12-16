@@ -59,6 +59,8 @@ model User {
   notifications    Notification[]    @relation("UserNotifications")
   machineries      Machinery[]       @relation("UserMachinery")
   machineryBookings MachineryBooking[] @relation("FarmerMachineryBookings")
+  paymentOrders    PaymentOrder[]    @relation("FarmerPaymentOrders")
+  refundsInitiated Refund[]          @relation("RefundInitiator")
 
   @@map("users")
 }
@@ -101,8 +103,9 @@ model Job {
   attendances  Attendance[]
   payments     Payment[]
   ratings      Rating[]
-  applications JobApplication[]
-  disputes     Dispute[]
+  applications  JobApplication[]
+  disputes      Dispute[]
+  paymentOrders PaymentOrder[]
 
   @@index([status])           // Filter by status on every worker feed load
   @@index([farmerId])         // Farmer's own jobs list
@@ -163,8 +166,10 @@ model Payment {
   booking     MachineryBooking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   farmer      User         @relation("FarmerPayments", fields: [farmerId], references: [id])
   worker      User         @relation("WorkerPayments", fields: [workerId], references: [id])
-  settlements Settlement[]
-  disputes    Dispute[]
+  settlements   Settlement[]
+  disputes      Dispute[]
+  paymentOrders PaymentOrder[]
+  refunds       Refund[]
 
   @@index([farmerId, workerId])  // Payment history for farmer or worker
   @@index([upiRef])              // FIX #9: Fast duplicate UPI transaction check
@@ -416,13 +421,68 @@ model MachineryBooking {
 
   machinery   Machinery    @relation(fields: [machineryId], references: [id], onDelete: Cascade)
   farmer      User         @relation("FarmerMachineryBookings", fields: [farmerId], references: [id], onDelete: Cascade)
-  attendances Attendance[]
-  payments    Payment[]
-  ratings     Rating[]
+  attendances   Attendance[]
+  payments      Payment[]
+  ratings       Rating[]
+  paymentOrders PaymentOrder[]
 
   @@index([machineryId])
   @@index([farmerId])
   @@map("machinery_bookings")
+}
+
+model PaymentOrder {
+  id               String   @id @default(uuid())
+  orderCode        String   @unique
+  farmerId         String
+  jobId            String?
+  bookingId        String?
+  paymentId        String?
+  amount           Float
+  commissionAmount Float    @default(0)
+  workerAmount     Float    @default(0)
+  currency         String   @default("INR")
+  provider         String   @default("dinasari_upi") // "dinasari_upi" | "sandbox" | "cash" | "headless_pg"
+  method           String?  // "upi" | "upi_intent" | "upi_qr" | "upi_collect" | "card" | "netbanking" | "cash"
+  providerOrderId  String?
+  status           String   @default("created") // "created" | "attempted" | "paid" | "failed" | "expired"
+  idempotencyKey   String?  @unique
+  upiUri           String?
+  utr              String?
+  expiresAt        DateTime
+  metadata         Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  farmer  User              @relation("FarmerPaymentOrders", fields: [farmerId], references: [id])
+  job     Job?              @relation(fields: [jobId], references: [id])
+  booking MachineryBooking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  payment Payment?          @relation(fields: [paymentId], references: [id])
+
+  @@index([farmerId])
+  @@index([jobId])
+  @@index([bookingId])
+  @@index([status])
+  @@map("payment_orders")
+}
+
+model Refund {
+  id               String    @id @default(uuid())
+  paymentId        String
+  amount           Float
+  reason           String?
+  status           String    @default("requested") // "requested" | "processing" | "processed" | "failed"
+  providerRefundId String?
+  initiatedById    String?
+  processedAt      DateTime?
+  createdAt        DateTime  @default(now())
+
+  payment     Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  initiatedBy User?   @relation("RefundInitiator", fields: [initiatedById], references: [id])
+
+  @@index([paymentId])
+  @@index([status])
+  @@map("refunds")
 }
 
 model SystemSetting {

@@ -99,7 +99,11 @@ const matchWorkers = async (job) => {
   const candidates = await prisma.user.findMany({
     where: {
       role: roleFilter,
-      status: { in: UserStatus.ONLINE },  // D1: 'available' + 'online' (legacy back-compat)
+      deletedAt: null,
+      // Include offline workers too (heartbeat marks closed-app workers offline after 10 min,
+      // and push notifications exist specifically to reach them when the app is closed).
+      // Still excludes workers who are currently 'working', 'on_break', or 'suspended'.
+      status: { in: [...UserStatus.ONLINE, UserStatus.OFFLINE] },
       ...(hasLocation && bbox ? {
         location: {
           latitude:  { gte: bbox.minLat, lte: bbox.maxLat },

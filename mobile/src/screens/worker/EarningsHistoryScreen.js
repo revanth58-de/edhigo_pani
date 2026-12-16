@@ -108,16 +108,16 @@ const EarningsHistoryScreen = ({ navigation }) => {
             <Text style={styles.breakupValGross}>{formatINR(item.amount)}</Text>
           </View>
           <View style={styles.breakupItem}>
-            <Text style={styles.breakupLabel}>Dinasari 5% fee</Text>
-            <Text style={styles.breakupValFee}>- {formatINR(item.commissionAmount || (item.amount * 0.05))}</Text>
+            <Text style={styles.breakupLabel}>Dinasari Service Fee</Text>
+            <Text style={styles.breakupValFee}>- {formatINR(item.commissionAmount != null ? item.commissionAmount : 0)}</Text>
           </View>
         </View>
 
         <View style={styles.divider} />
 
         <View style={styles.cardFooter}>
-          <Text style={styles.netLabel}>Your Earning (95%)</Text>
-          <Text style={styles.netAmount}>{formatINR(item.workerAmount || (item.amount * 0.95))}</Text>
+          <Text style={styles.netLabel}>Your Earning</Text>
+          <Text style={styles.netAmount}>{formatINR(item.workerAmount != null ? item.workerAmount : item.amount)}</Text>
         </View>
       </TouchableOpacity>
     );

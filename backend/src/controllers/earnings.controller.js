@@ -60,7 +60,7 @@ const getEarnings = async (req, res, next) => {
     const monthMap    = {};  // 'YYYY-MM' → total
 
     for (const p of payments) {
-      const amount  = p.amount || 0;
+      const amount  = p.workerAmount != null ? p.workerAmount : (p.amount || 0);
       const paidAt  = p.paidAt ? new Date(p.paidAt) : new Date(p.createdAt);
       const wt      = p.job?.workType || 'Other';
 
@@ -183,7 +183,7 @@ const downloadEarningsPdf = async (req, res, next) => {
     let settledAmount = 0;
 
     for (const p of payments) {
-      const amount  = p.amount || 0;
+      const amount  = p.workerAmount != null ? p.workerAmount : (p.amount || 0);
       const paidAt  = p.paidAt ? new Date(p.paidAt) : new Date(p.createdAt);
 
       totalEarned += amount;

@@ -88,6 +88,7 @@ const GroupJobOfferScreen = ({ navigation, route }) => {
   const workerTotal = Number(job?.workersNeeded) || Number(job?.workerCount) || Number(workerCount) || 1;
   const dailyWage = Number(job?.payPerDay) || Number(job?.pay) || 500;
   const durationDays = Math.max(1, Number(job?.durationDays) || 1);
+  const leaderCommission = 5 * workerTotal;
   const totalGroupEarnings = dailyWage * workerTotal * durationDays;
 
   return (
@@ -130,11 +131,14 @@ const GroupJobOfferScreen = ({ navigation, route }) => {
 
         {/* Total Group Earnings Banner */}
         <View style={{ backgroundColor: '#ECFDF5', padding: 14, borderRadius: 16, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: '#A7F3D0' }}>
-          <View>
+          <View style={{ flex: 1, paddingRight: 8 }}>
             <Text style={{ fontSize: 12, color: '#065F46', fontWeight: 'bold' }}>TOTAL CREW PAYOUT (మొత్తం బృందం ఆదాయం)</Text>
             <Text style={{ fontSize: 11, color: '#047857' }}>{workerTotal} workers × ₹{dailyWage}/day {durationDays > 1 ? `× ${durationDays} days` : ''}</Text>
+            <Text style={{ fontSize: 11, color: '#15803D', fontWeight: '700', marginTop: 2 }}>
+              + ₹{leaderCommission} Group Leader Commission (₹5 × {workerTotal} workers)
+            </Text>
           </View>
-          <Text style={{ fontSize: 22, fontWeight: '900', color: '#059669' }}>₹{totalGroupEarnings}</Text>
+          <Text style={{ fontSize: 22, fontWeight: '900', color: '#059669' }}>₹{totalGroupEarnings + leaderCommission}</Text>
         </View>
 
         <View style={styles.locationCard}>

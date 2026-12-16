@@ -71,19 +71,22 @@ if (admin) {
         logger.error('Failed to read FIREBASE_SERVICE_ACCOUNT_PATH file', { error: readErr.message });
       }
     } else {
-      // Check common local locations for adminsdk json file
-      const candidatePaths = [
-        path.resolve(__dirname, '../../..', 'dinasari-app-firebase-adminsdk-fbsvc-4d3904b362.json'),
-        path.resolve(__dirname, '../..', 'dinasari-app-firebase-adminsdk-fbsvc-4d3904b362.json'),
-        path.resolve(process.cwd(), 'dinasari-app-firebase-adminsdk-fbsvc-4d3904b362.json'),
+      // Check common local locations for any Firebase adminsdk json file
+      const candidateDirs = [
+        path.resolve(__dirname, '../../..'),
+        path.resolve(__dirname, '../..'),
+        process.cwd(),
       ];
-      for (const cp of candidatePaths) {
-        if (fs.existsSync(cp)) {
-          try {
-            serviceAccount = JSON.parse(fs.readFileSync(cp, 'utf8'));
+      for (const dir of candidateDirs) {
+        if (!fs.existsSync(dir)) continue;
+        try {
+          const files = fs.readdirSync(dir);
+          const sdkFile = files.find((f) => /firebase-adminsdk.*\.json$/i.test(f));
+          if (sdkFile) {
+            serviceAccount = JSON.parse(fs.readFileSync(path.join(dir, sdkFile), 'utf8'));
             break;
-          } catch (_) {}
-        }
+          }
+        } catch (_) {}
       }
     }
 
@@ -128,6 +131,7 @@ const sendDirectFCMPush = async (fcmTokens, title, body, data = {}) => {
       data: stringifiedData,
       android: {
         priority: 'high',
+        ttl: 3600 * 1000,
         notification: {
           channelId: 'default',
           sound: 'default',
@@ -226,6 +230,8 @@ const sendPush = async (tokens, title, body, data = {}) => {
       const messages = expoTokens.map((to) => ({
         to,
         sound: 'default',
+        priority: 'high',
+        channelId: 'default',
         title,
         body,
         data,
@@ -239,7 +245,14 @@ const sendPush = async (tokens, title, body, data = {}) => {
           const ticketChunk = await expo.sendPushNotificationsAsync(chunk);
           logger.info('Expo Push chunk sent', { count: ticketChunk.length });
           ticketChunk.forEach((ticket) => {
-            if (ticket.status === 'ok' && ticket.id) receiptIds.push(ticket.id);
+            if (ticket.status === 'ok' && ticket.id) {
+              receiptIds.push(ticket.id);
+            } else if (ticket.status === 'error') {
+              logger.warn('Expo Push ticket error', {
+                message: ticket.message,
+                details: ticket.details,
+              });
+            }
           });
         } catch (error) {
           logger.error('Error sending Expo push notification chunk', { message: error.message });
@@ -287,13 +300,34 @@ const sendPushMessages = async (messages) => {
 
     // 1. Send Expo messages in chunks
     if (expoMessages.length > 0) {
-      const chunks = expo.chunkPushNotifications(expoMessages);
+      const enrichedExpoMessages = expoMessages.map((msg) => ({
+        sound: 'default',
+        priority: 'high',
+        channelId: 'default',
+        ...msg,
+      }));
+      const chunks = expo.chunkPushNotifications(enrichedExpoMessages);
+      const receiptIds = [];
       for (let chunk of chunks) {
         try {
-          await expo.sendPushNotificationsAsync(chunk);
+          const ticketChunk = await expo.sendPushNotificationsAsync(chunk);
+          logger.info('Expo batch push chunk sent', { count: ticketChunk.length });
+          ticketChunk.forEach((ticket) => {
+            if (ticket.status === 'ok' && ticket.id) {
+              receiptIds.push(ticket.id);
+            } else if (ticket.status === 'error') {
+              logger.warn('Expo batch push ticket error', {
+                message: ticket.message,
+                details: ticket.details,
+              });
+            }
+          });
         } catch (err) {
           logger.error('Error sending custom Expo push chunk', { message: err.message });
         }
+      }
+      if (receiptIds.length > 0) {
+        setTimeout(() => cleanupInvalidTokens(receiptIds), 15 * 60 * 1000);
       }
     }
 
@@ -370,6 +404,9 @@ const notifyWorkersNewJob = async (workers, job, options = {}) => {
       messages.push({
         to: worker.pushToken,
         sound: 'default',
+        priority: 'high',
+        channelId: 'default',
+        ttl: 3600,
         title,
         body: `${job.workType} work · ₹${job.payPerDay}/day · ${distText}`,
         data: payload,

@@ -69,7 +69,7 @@ const RateFarmerScreen = ({ navigation, route }) => {
   const upiId = user?.upiId || `${user?.phone || 'worker'}@upi`;
   const durationDays = Math.max(1, Number(job?.durationDays) || 1);
   const amount = isMachinery
-    ? (booking?.totalPrice || booking?.price || 1000)
+    ? (booking?.totalAmount ?? booking?.totalPrice ?? booking?.price ?? 1000)
     : (Number(job?.payPerDay) || 500) * durationDays;
 
   return (

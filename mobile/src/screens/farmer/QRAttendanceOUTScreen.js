@@ -268,7 +268,7 @@ const QRAttendanceOUTScreen = ({ navigation, route }) => {
             </View>
             <View style={styles.jobRow}>
               <Text style={styles.jobLabel}>Price</Text>
-              <Text style={styles.jobValue}>₹{booking.totalPrice || booking.price || 0}</Text>
+              <Text style={styles.jobValue}>₹{booking.totalAmount ?? booking.totalPrice ?? booking.price ?? 0}</Text>
             </View>
           </View>
         ) : job ? (

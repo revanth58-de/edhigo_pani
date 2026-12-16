@@ -80,15 +80,19 @@ const makePayment = async (req, res, next) => {
         return res.status(409).json({ error: 'Payment already completed for this machinery booking.' });
       }
 
-      const isCompleted = method === PaymentMethod.CASH ? PaymentStatus.COMPLETED : PaymentStatus.PENDING;
-      let commissionPct = 0.10;
-      try {
-        const setting = await prisma.systemSetting.findUnique({ where: { key: 'rents.machineryCommission' } });
-        if (setting) {
-          commissionPct = parseFloat(setting.value) / 100;
+      const isCash = method === PaymentMethod.CASH;
+      const isCompleted = isCash ? PaymentStatus.COMPLETED : PaymentStatus.PENDING;
+      let commissionPct = 0;
+      if (!isCash) {
+        commissionPct = 0.10;
+        try {
+          const setting = await prisma.systemSetting.findUnique({ where: { key: 'rents.machineryCommission' } });
+          if (setting) {
+            commissionPct = parseFloat(setting.value) / 100;
+          }
+        } catch (err) {
+          logger.error('Failed to load platform commission setting', { message: err.message });
         }
-      } catch (err) {
-        logger.error('Failed to load platform commission setting', { message: err.message });
       }
       const commissionAmount = Math.round((parsedAmount * commissionPct) * 100) / 100;
       const workerAmount = Math.round((parsedAmount - commissionAmount) * 100) / 100;
@@ -104,14 +108,14 @@ const makePayment = async (req, res, next) => {
           method,
           upiRef: transactionId || null,
           status: isCompleted,
-          settlementStatus: 'pending',
+          settlementStatus: isCash ? 'settled' : 'pending',
           paidAt: isCompleted === PaymentStatus.COMPLETED ? new Date() : null,
           notes: notes || null,
           receiptUrl: receiptUrl || null,
         }
       });
 
-      if (isCompleted === PaymentStatus.COMPLETED) {
+      if (isCompleted === PaymentStatus.COMPLETED && !isCash) {
         await prisma.settlement.create({
           data: {
             workerId: booking.machinery.ownerId,
@@ -224,16 +228,21 @@ const makePayment = async (req, res, next) => {
 
     // Create payment records for each distinct worker
     const payments = [];
-    const rawPerWorker = amount / attendances.length;
+    const rawPerWorker = parsedAmount / attendances.length;
     const perWorkerAmount = Math.round(rawPerWorker * 100) / 100; // round to 2 decimal places
 
-    // Platform fee: ₹10 per worker in the group comes to us, and the wage goes to the worker
-    const PLATFORM_FEE_PER_WORKER = 10;
-    const commissionAmount = perWorkerAmount > PLATFORM_FEE_PER_WORKER ? PLATFORM_FEE_PER_WORKER : 0;
-    const workerAmount = Math.max(0, Math.round((perWorkerAmount - commissionAmount) * 100) / 100);
+    const isCash = method === PaymentMethod.CASH;
+    const isGroupJob = job.workerType === 'group';
+    const expectedWagePerWorker = (job.payPerDay || 0) * Math.max(1, job.durationDays || 1);
+    const hasCommissionIncluded = parsedAmount > expectedWagePerWorker * attendances.length;
+    const commissionPerWorker = hasCommissionIncluded
+      ? (isGroupJob ? 5 : 10)
+      : 0;
 
     for (const att of attendances) {
-      const isCompleted = method === PaymentMethod.CASH ? PaymentStatus.COMPLETED : PaymentStatus.PENDING;
+      const isCompleted = isCash ? PaymentStatus.COMPLETED : PaymentStatus.PENDING;
+      const commissionAmount = Math.min(commissionPerWorker, perWorkerAmount);
+      const workerAmount = Math.max(0, Math.round((perWorkerAmount - commissionAmount) * 100) / 100);
       const payment = await prisma.payment.create({
         data: {
           jobId,
@@ -245,24 +254,12 @@ const makePayment = async (req, res, next) => {
           method,
           upiRef: transactionId || null,
           status: isCompleted,
-          settlementStatus: 'pending',
+          settlementStatus: isCash ? 'settled' : 'pending',
           paidAt: isCompleted === PaymentStatus.COMPLETED ? new Date() : null,
           notes: notes || null,
           receiptUrl: receiptUrl || null,
         },
       });
-
-      // If already completed (cash), create the Settlement record immediately
-      if (isCompleted === PaymentStatus.COMPLETED) {
-        await prisma.settlement.create({
-          data: {
-            workerId: att.workerId,
-            paymentId: payment.id,
-            amount: workerAmount,
-            status: 'pending',
-          },
-        });
-      }
 
       payments.push(payment);
     }

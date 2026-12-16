@@ -25,7 +25,8 @@ function getMethodBadge(method) {
   const m = String(method || 'UPI').toUpperCase();
   if (m.includes('UPI')) return '<span class="badge badge-blue">📱 UPI</span>';
   if (m.includes('CASH')) return '<span class="badge badge-amber">💵 Cash</span>';
-  if (m.includes('CARD') || m.includes('RAZORPAY')) return '<span class="badge badge-purple">💳 Razorpay</span>';
+  if (m.includes('NETBANKING')) return '<span class="badge badge-purple">🏛 NetBanking</span>';
+  if (m.includes('CARD')) return '<span class="badge badge-purple">💳 Card</span>';
   return `<span class="badge badge-gray">${escapeHtml(m)}</span>`;
 }
 
@@ -37,6 +38,7 @@ export async function loadPayments(container) {
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
       <div class="pill-tabs" role="tablist" style="margin-bottom:0;">
         <button id="tabTransactionsBtn" class="pill-tab ${currentTab === 'transactions' ? 'active' : ''}" type="button">💳 All Transactions</button>
+        <button id="tabOrdersBtn" class="pill-tab ${currentTab === 'orders' ? 'active' : ''}" type="button">🔄 Payment Orders</button>
         <button id="tabSettlementsBtn" class="pill-tab ${currentTab === 'settlements' ? 'active' : ''}" type="button">
           🏦 Worker Settlements
           <span id="pendingSettlePill" class="badge badge-amber" style="margin-left:6px;display:none;">0</span>
@@ -78,8 +80,9 @@ export async function loadPayments(container) {
           <select id="payMethodFilter" class="filter-select">
             <option value="">All Methods</option>
             <option value="UPI">UPI</option>
+            <option value="CARD">Card (Dinasari Pay)</option>
+            <option value="NETBANKING">NetBanking</option>
             <option value="CASH">Cash</option>
-            <option value="RAZORPAY">Razorpay / Card</option>
           </select>
         </div>
       </div>
@@ -104,6 +107,7 @@ export async function loadPayments(container) {
 
 function bindPaymentEvents() {
   const tabTx = document.getElementById('tabTransactionsBtn');
+  const tabOrders = document.getElementById('tabOrdersBtn');
   const tabSettle = document.getElementById('tabSettlementsBtn');
   const searchEl = document.getElementById('paySearch');
   const statusEl = document.getElementById('payStatusFilter');
@@ -115,6 +119,18 @@ function bindPaymentEvents() {
       currentTab = 'transactions';
       currentPage = 1;
       tabTx.classList.add('active');
+      tabOrders?.classList.remove('active');
+      tabSettle?.classList.remove('active');
+      refreshFinancialView();
+    };
+  }
+
+  if (tabOrders) {
+    tabOrders.onclick = () => {
+      currentTab = 'orders';
+      currentPage = 1;
+      tabOrders.classList.add('active');
+      tabTx?.classList.remove('active');
       tabSettle?.classList.remove('active');
       refreshFinancialView();
     };
@@ -126,6 +142,7 @@ function bindPaymentEvents() {
       currentPage = 1;
       tabSettle.classList.add('active');
       tabTx?.classList.remove('active');
+      tabOrders?.classList.remove('active');
       if (statusEl) {
         statusEl.value = '';
         currentFilters.status = '';
@@ -314,8 +331,62 @@ async function refreshFinancialView() {
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(dateStr)}</span>
                   ${!isPaid ? `<button class="btn btn-xs btn-success" onclick="window._markAdminPay('${escapeHtml(p.id)}', 'completed')">✓ Mark Paid</button>` : ''}
+                  ${String(p.status || '').toLowerCase() === 'completed' ? `<button class="btn btn-xs btn-danger" onclick="window._refundPayment('${escapeHtml(p.id)}', ${gross})">↩ Refund</button>` : ''}
                   <button class="btn btn-xs btn-secondary" onclick="window._viewVoucher('${escapeHtml(p.id)}')">🧾</button>
                 </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+      renderPagination(pagination);
+    } else if (currentTab === 'orders') {
+      if (titleEl) titleEl.textContent = 'Dinasari Pay Checkout Orders';
+      if (subEl) subEl.textContent = 'Live gateway-agnostic order attempts, UTR verification & TTL reconciliation';
+
+      const res = await api.getPaymentOrders(`?${params.toString()}`);
+      let rows = res.orders || [];
+      const pagination = {
+        page: res.page || currentPage,
+        totalPages: res.pages || 1,
+        total: res.total ?? rows.length,
+      };
+      lastLoadedRows = rows;
+
+      renderTransactionsKpis(rows, pagination.total);
+      renderMethodBreakdown(rows);
+
+      headersEl.innerHTML = `
+        <th>Order Code</th>
+        <th>Farmer</th>
+        <th>Context</th>
+        <th>Amount / Split</th>
+        <th>Provider / Method</th>
+        <th>UTR</th>
+        <th>Status</th>
+        <th>Actions</th>
+      `;
+
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted);">No checkout orders match your filters.</td></tr>';
+      } else {
+        tbody.innerHTML = rows.map((o) => {
+          const farmerName = o.farmer?.name || 'Farmer';
+          const ctx = o.job?.workType || (o.bookingId ? `Machinery (${o.booking?.slot || 'Slot'})` : 'Order');
+          const canSync = ['created', 'attempted'].includes(String(o.status || '').toLowerCase());
+          return `
+            <tr>
+              <td><span class="mono" style="font-size:11px;font-weight:700;">${escapeHtml(o.orderCode)}</span></td>
+              <td><strong>${escapeHtml(farmerName)}</strong><div style="font-size:11px;color:var(--text-muted);">${escapeHtml(o.farmer?.phone || '')}</div></td>
+              <td><span style="font-size:12px;">${escapeHtml(ctx)}</span></td>
+              <td><div style="font-weight:700;">${formatCurrency(o.amount)}</div><div style="font-size:11px;color:var(--primary);">Fee: ${formatCurrency(o.commissionAmount)}</div></td>
+              <td>${getMethodBadge(o.method || o.provider)}</td>
+              <td><span class="mono" style="font-size:11px;">${escapeHtml(o.utr || '—')}</span></td>
+              <td>${getStatusBadge(o.status)}</td>
+              <td>
+                ${canSync
+                  ? `<button class="btn btn-xs btn-secondary" onclick="window._syncOrder('${escapeHtml(o.id)}')">🔄 Sync</button>`
+                  : `<span style="font-size:11px;color:var(--text-muted);">Finalized</span>`}
               </td>
             </tr>
           `;
@@ -620,3 +691,27 @@ async function exportFinancialCsv() {
     alert('CSV export failed: ' + err.message);
   }
 }
+
+window._syncOrder = async (orderId) => {
+  try {
+    await api.syncPaymentOrder(orderId);
+    if (window.showToast) window.showToast('Order status synchronized');
+    await refreshFinancialView();
+  } catch (err) {
+    if (window.showToast) window.showToast(err.message, 'error');
+    else alert('Sync failed: ' + err.message);
+  }
+};
+
+window._refundPayment = async (paymentId, maxAmount) => {
+  const reason = prompt(`Issue refund up to ${formatCurrency(maxAmount)}. Enter reason:`, 'Dispute / Cancelled work');
+  if (reason === null) return;
+  try {
+    await api.refundPayment(paymentId, { amount: maxAmount, reason });
+    if (window.showToast) window.showToast('Refund processed successfully');
+    await refreshFinancialView();
+  } catch (err) {
+    if (window.showToast) window.showToast(err.message, 'error');
+    else alert('Refund failed: ' + err.message);
+  }
+};

@@ -1,5 +1,5 @@
 // Payment Service - uses shared apiClient for correct base URL and auth
-import { paymentAPI } from '../api';
+import { paymentAPI, payAPI } from '../api';
 
 export const paymentService = {
   // Make a payment
@@ -73,7 +73,7 @@ export const paymentService = {
     }
   },
 
-  // Verify Razorpay Payment Signature
+  // Verify Razorpay Payment Signature (legacy compatibility)
   verifyRazorpayPayment: async (data) => {
     try {
       const response = await paymentAPI.verifyRazorpayPayment(data);
@@ -84,6 +84,61 @@ export const paymentService = {
         success: false,
         message: error.response?.data?.error || 'Signature verification failed',
       };
+    }
+  },
+
+  // ── Dinasari Pay (Custom In-App Checkout) ─────────────────────────────────
+  getSupportedBanks: async () => {
+    try {
+      const response = await payAPI.getBanks();
+      return { success: true, banks: response.data?.banks || [] };
+    } catch {
+      return { success: false, banks: [] };
+    }
+  },
+
+  createDinasariOrder: async (data) => {
+    try {
+      const response = await payAPI.createOrder(data);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.error || 'Could not create payment order',
+      };
+    }
+  },
+
+  initiateDinasariOrder: async (orderId, data) => {
+    try {
+      const response = await payAPI.initiateOrder(orderId, data);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.error || 'Failed to initiate payment method',
+      };
+    }
+  },
+
+  verifyDinasariOrder: async (orderId, data) => {
+    try {
+      const response = await payAPI.verifyOrder(orderId, data);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.error || 'Payment verification failed',
+      };
+    }
+  },
+
+  getDinasariOrderStatus: async (orderId) => {
+    try {
+      const response = await payAPI.getOrderStatus(orderId);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return { success: false, message: error.response?.data?.error || 'Status lookup failed' };
     }
   },
 };
